@@ -4,7 +4,7 @@ This file routes workstation changes to the smallest relevant documentation set 
 
 Use it after `AGENTS.md`, `docs/system/SYSTEM_CONTEXT.md`, and `docs/system/system-philosophy.md`. Do not read every document listed here by default. Select only the subsystem(s) touched by the task.
 
-Skills are procedural helpers, not machine-state authorities. Any machine-specific value inside a skill is subordinate to fresh live output, current repository source, `SYSTEM_CONTEXT.md`, and current subsystem documentation.
+Follow root AGENTS.md for goal-driven autonomy and Veyl-first/BridgeDev-fallback routing. Skills are procedural helpers, not machine-state authorities. Any machine-specific value inside a skill is subordinate to fresh live output, current repository source, `SYSTEM_CONTEXT.md`, and current subsystem documentation.
 
 Daily helper consolidation (206 implementations in nine deployed and validated
 batches): consult

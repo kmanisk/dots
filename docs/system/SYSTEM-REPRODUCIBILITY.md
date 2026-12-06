@@ -287,7 +287,7 @@ The bootstrap script will:
 5. Pre-seed `~/.config/chezmoi/chezmoi.toml` with `asus-tuf-f16` and age encryption parameters.
 6. Verify that `~/.config/chezmoi/key.txt` exists before triggering `chezmoi init --apply`. If missing, it halts with a clear error prompt rather than crashing on decrypt.
 7. Execute package reconciliation (`pacman` for official, `paru` for AUR).
-8. Enable required system and user services. `run_onchange_linux-20-reconcile-services.sh.tmpl` restores the enabled state for user units including installed `bt-keyboard-reconnect.service` and `foot-server.service` (the legacy Desktop Commander unit is absent; the reconciliation script still lists it conditionally), rather than depending on ad-hoc Sway autostart commands.
+8. Enable required system and user services. `run_onchange_linux-20-reconcile-services.sh.tmpl` restores the enabled state for user units including installed `bt-keyboard-reconnect.service` and `foot-server.service` (the retired Desktop Commander unit is absent and no longer listed in reconciliation), rather than depending on ad-hoc Sway autostart commands.
 
 ### Step 4: Verification
 Verify that the deployed configuration matches the repository perfectly:

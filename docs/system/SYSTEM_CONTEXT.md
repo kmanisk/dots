@@ -1,5 +1,9 @@
 # Canonical System Context
 
+**2026-12-06 persistent goals and specialized tools:** Root AGENTS.md requires create/resume persistent Veyl goals for actionable tasks, maintain acceptance evidence, progress and checkpoints, continue execution and complete only after verification. Goals are durable tracking, not background execution. Veyl advertised node-utils, rea, rust-anything; skill discovery empty, direct installed documentation-style skill read verified. All three ChatGPT instruction templates and agent pointers aligned; Desktop Commander routing, aliases and conditional service enablement retired (unit absent). Existing historical helper retained inert. No gateway permissions or services changed.
+
+**2026-12-06 goal-driven agent execution and connector routing:** The owner authorizes necessary routine local implementation, builds, requested installs, targeted applies, activation/restarts/reloads, verification and documentation without repeated approval. Root AGENTS.md is canonical. Veyl is primary, BridgeDev immediate fallback. Both gateways active/enabled and read-only MCP host access verified during this update; check both before reporting an access blocker, and inspect in-flight jobs before retrying. High-risk, permission and remote-publication gates retained. Shared bootstrap pointers and agent docs aligned; no gateway/service changes. See docs/system/agents/agent-control-plane.md.
+
 **2026-12-06 shared menu selection contrast:** The theme compiler now enforces a 3:1 focus surface and 4.5:1 selected text/match for the common Foto/Fuzzel/Rofi and native GTK menu palette. All 330 installed palettes, six regression tests and 14 Rofi configurations passed; real Foto/Fuzzel/Rofi renderer captures confirmed Astral selection #626262. Only menu roles changed, current theme preserved, no new services. Source/live parity and residency audit passed. Supersedes the previous Foto-only guard; see docs/theme/theme-implementation.md and docs/system/desktop/launchers.md.
 
 **2026-12-06 GSR pause/resume notifications (deployed):** Direct recording initializes paused=false in the per-recording runtime state. Alt+P sends explicit native IPC set-paused true/false, updates the state only after successful acknowledgement, and shows Recording paused or Recording resumed instead of the generic toggle message. State resets on each recording; no extra resident process. Temporary live AV1/AAC capture passed start, pause, resume, stop and ffprobe; Mako notifications 566-569 confirmed all four distinct titles. Temporary media removed, recorder idle with no processes. Native GUI capture retains its own pause control. Physical keypress not injected. Source/live parity and syntax passed. Backup: ~/.local/state/gsr-pause-state-nxknqtbk/.
@@ -528,6 +532,7 @@ These values are a convenience snapshot for cross-agent context. Exact runtime-s
 
 
 
+
 ## 4. System design invariants
 
 The stable design philosophy is defined in `docs/system/system-philosophy.md`. Important operational invariants are:
@@ -639,7 +644,7 @@ See `docs/system/agents/agent-control-plane.md` for the control-plane architectu
 
 Cross-agent routing is centralized: Codex, Antigravity/AGY, and OpenCode global instruction files are thin pointers back to this repository, while `dot_agents/skills/` is the canonical procedural skill library. `sync-agent-skills` exposes that library to each agent without copying skill contents. Use `docs/system/SUBSYSTEM_MAP.md` to decide which docs and optional skill belong to a task. REA is available to Codex as the `mcp_servers.rea` stdio server (`~/.local/bin/rea mcp`) in the app-owned `~/.codex/config.toml`; native analysis engines are not configured, so static JavaScript, package/archive, browser, and runtime workflows are the supported paths. See `docs/system/agents/agent-control-plane.md`.
 
-Desktop Commander is retired from the live user session (unit not found on 2026-11-27). BridgeDev is the current remote-control path; see docs/system/agents/chatgpt-local-coder.md. The old Desktop Commander guide is archived.
+Desktop Commander is retired (unit absent on 2026-12-06). Veyl is primary, BridgeDev fallback; old controller and guide are historical. Automatic service reconciliation no longer enables the retired unit.
 
 Native ChatGPT is not installed. Super+Alt+G uses the managed chatgpt-focus helper with default-browser fallback; native-app setup is historical (docs/archive/system/chatgpt-native-history.md).
 

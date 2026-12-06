@@ -1,5 +1,13 @@
 # System Change Log
 
+## 2026-12-06 — Persistent goals and specialized tool routing
+
+Added durable Veyl goal lifecycle, relevant skill and MCP capability discovery, checkpoint/resume semantics and fallback continuity to the canonical agent contract. Updated ChatGPT templates and managed routing pointers; retired Desktop Commander aliases and provisioning reference. Verified goal creation, granted servers and direct skill read.
+
+## 2026-12-06 — Goal-driven autonomy and connector fallback
+
+Aligned canonical agent policy, bootstrap pointers, agent docs and keyboard reload guidance with owner-authorized end-to-end routine execution. Veyl primary, BridgeDev fallback; both access paths verified. Retained high-risk and remote-publication gates and preserved gateway service state.
+
 ## 2026-12-06 — Shared menu selection contrast
 
 Moved the focus contrast guard into the common theme compiler, unified Rofi selection overrides and corrected GTK split-picker focused text. Verified every installed palette, six regression tests, Rofi parser coverage and actual Foto/Fuzzel/Rofi selection rendering. No desktop reload, theme switch or new daemon.

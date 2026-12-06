@@ -1,5 +1,7 @@
 # Terminal & Shell Environment Reference
 
+**2026-12-06 retired remote-controller aliases:** Removed dc, dc-remote and start aliases that launched the absent Desktop Commander user service. Veyl is primary and BridgeDev is fallback; bup/bdown/bstatus remain unchanged. New Fish shells no longer load the retired aliases. Historical dc-start helper is retained but not routed or automatically enabled.
+
 **2026-12-06 GSR configuration-only GUI (deployed):** Alt+V and Caps+8 overlay shortcuts retired, with cheatsheet entries removed. Fish command gsr-config opens or closes the idle native UI. Alt+R/Caps+9 and Alt+P unchanged; Caps+8 is unassigned. Prior live GUI launch/close, watched xremap inode and zero idle recorder processes verified. Unsupported-profile messages now point to gsr-config. Supersedes earlier overlay hotkey entries. Backup: ~/.local/state/gsr-fish-config-lvrwqrwi/.
 
 **Veyl build-cache shortcut (2026-12-05):** `vmount` restores the approved NTFS Cargo cache bind on demand using local sudo; `vmount --check` performs read-only preflight. It verifies the configured volume UUID, exact backing and target paths, protected unmounted target, and shared Cargo lock, and refuses active compiler processes or unexpected mounts. An existing correct bind is a no-op. Syntax, autoload, source/live parity and missing-bind preflight passed. The privileged mount itself was not invoked by the agent to avoid interfering with Codex. No boot configuration or services changed.

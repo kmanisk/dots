@@ -16,7 +16,7 @@ Read current xremap and Sway documentation before editing bindings. Do not dupli
 - Preserve application exclusions and intentional modifier passthrough. Use exact matching for external launches and destructive actions; prioritize specific scroll chords over general navigation.
 - Preserve Right Ctrl for guest capture release. Consult actual modmap for other right modifiers.
 - Check conflicts across xremap, Sway binding modes and application keymaps. Remove redundant normalized chord aliases.
-- Validate YAML with xremap --validate-config and Sway with sway-check. Test only safe actions. Watched xremap YAML does not need a second grabbing process or a service restart. Do not reload a live compositor without authorization.
+- Validate YAML with xremap --validate-config and Sway with sway-check. Test only safe actions. Watched xremap YAML does not need a second grabbing process or a service restart. A necessary, validated routine compositor reload within a requested fix is authorized by root AGENTS.md; preserve unrelated workloads and confirm high-risk or highly disruptive actions.
 
 Current references: docs/system/desktop/xremap.md, docs/system/desktop/sway.md, docs/system/desktop/clipboard-shortcuts.md.
 

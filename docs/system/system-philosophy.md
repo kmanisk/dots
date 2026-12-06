@@ -42,3 +42,5 @@
 ## 3. Maintenance & Reproducibility Standard
 * **Snapper Snapshot Baselines:** Maintain lean snapshot retention. Prune transient snapshots so exclusive Btrfs blocks do not bloat disk space.
 * **Portable Chezmoi Source:** Retain zero hardcoded home paths (`$HOME` / `~`), zero personal credentials/tokens, and complete independence from machine-specific usernames.
+* **Goal-driven maintenance:** Complete requested routine changes through implementation, targeted activation, validation and documentation. Prefer Veyl, fall back to BridgeDev, and follow root AGENTS.md for authorization and safety. Do not leave routine executable steps for the user.
+* **Persistent task continuity:** Use tracked Veyl goals, relevant skills and authorized specialized tools for actionable tasks; record evidence and resume unfinished work without creating idle services.

@@ -1,4 +1,4 @@
-# Shared ChatGPT / Desktop Commander Rules
+# Shared Agent Routing Rules
 
 ## Authoritative roots
 - Home: `{{ .chezmoi.homeDir }}`
@@ -7,9 +7,10 @@
 - Shared agent state: `{{ .chezmoi.homeDir }}/.local/share/agent`
 
 ## Source of truth
-- Treat Desktop Commander and the live filesystem as authoritative for machine state.
+- Canonical workstation contract: `~/.local/share/chezmoi/AGENTS.md`. Follow its goal-driven autonomy, Veyl-first/BridgeDev-fallback routing, authorization and safety. Fresh live evidence is authoritative for machine state.
 - Do not trust old conversation state for branches, services, paths, displays, packages, ports, builds, or running processes.
 - Start local coding/system work with `agent-context <project>` (or `agent-context system`).
+- For actionable tasks use canonical persistent Veyl goals, checkpoints, relevant skills and upstream MCP tools; continue until verified.
 - Preserve unrelated working-tree and system changes.
 
 ## Coding
@@ -20,7 +21,7 @@
 - Update `HANDOFF.md` when a coding session leaves meaningful unfinished state.
 
 ## Persistent rules and environment changes
-- When the user establishes a durable cross-project rule, update this file.
+- For durable workstation rules update canonical repository AGENTS.md and owning docs; keep this file a routing pointer.
 - When the rule applies only to coding, update `{{ .chezmoi.homeDir }}/Projects/AGENTS.md` instead.
 - When the rule applies to one repo, update that repo's `AGENTS.md`.
 - Persistent system changes should be documented under `{{ .chezmoi.homeDir }}/docs` and in chezmoi when the affected config is chezmoi-managed.

@@ -1,6 +1,8 @@
 # BridgeDev & Local Coder Architecture and Setup Workflow
 
-**Current service disposition (2026-12-04):** Veyl 1.0.0 is primary. BridgeDev was stopped at the owner's request and is retained as standby; use Fish `bup` to start, `bdown` to stop. Its boot enablement, installation, credentials, permissions and ingress configuration remain unchanged. Earlier active-service descriptions below are historical. See [agent control plane](agent-control-plane.md).
+**Persistent execution workflow (2026-12-06):** Follow root AGENTS.md for Veyl goal_create/get/update/next/checkpoint/complete and resume existing goals rather than stopping at intermediate steps. Discover and load relevant skills and upstream MCP capabilities; if skill discovery is empty, read installed skills directly. Use BridgeDev for unavailable Veyl operations, preserving goal/job state; never bypass permission gates.
+
+**Current connector routing (2026-12-06):** Veyl first, BridgeDev fallback. Both user units are active/enabled and read-only MCP host access was verified during this update. This is a dated receipt, not a future availability guarantee. Discover and check both paths before reporting no access; use root AGENTS.md for goal-driven routine execution, safety, permission and publication boundaries. Preserve existing gateway configuration and job state. BridgeDev retains its bup/bdown controls; older service descriptions below are historical. See [agent control plane](agent-control-plane.md).
 
 Target machine: ASUS TUF Gaming F16 (FX608JH) · CachyOS Linux · Sway (Wayland)
 

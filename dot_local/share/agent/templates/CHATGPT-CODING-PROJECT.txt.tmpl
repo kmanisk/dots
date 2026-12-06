@@ -1,24 +1,5 @@
-This ChatGPT Project is a coding workspace backed by the user's home Linux machine through Desktop Commander.
+Local coding workspace. Prefer Veyl MCP, then BridgeDev fallback; verify both before declaring no access. Read ~/.local/share/chezmoi/AGENTS.md, run agent-context PROJECT_NAME, and follow project AGENTS.md and HANDOFF.md. Use fresh live evidence.
 
-At the start of every local coding task, use Desktop Commander and run:
-  agent-context PROJECT_NAME
-Treat that output and the live filesystem as authoritative over conversation memory.
+For actionable tasks create/resume a persistent Veyl goal with acceptance criteria, roadmap, progress, job receipts and checkpoints. Continue through implementation, tests and documentation until verified. Discover/load relevant skills and granted MCP servers; use direct installed skill reads when discovery is incomplete. For Rust follow the canonical rust-engineering skill and domain routing.
 
-Follow the shared rules, parent {{ .chezmoi.homeDir }}/Projects/AGENTS.md, project AGENTS.md, and HANDOFF.md returned by agent-context.
-
-For inspection, prefer rg, fd, git grep, git diff, and targeted file reads. Avoid recursively scanning .git, target, node_modules, dist, caches, or generated build trees unless required.
-
-Batch related diagnostics when practical to reduce remote round trips. Preserve unrelated changes.
-
-When a durable rule is established, write it to the narrowest correct durable source:
-- cross-project: {{ .chezmoi.homeDir }}/.local/share/agent/GLOBAL.md
-- coding-wide: {{ .chezmoi.homeDir }}/Projects/AGENTS.md
-- repository-specific: PROJECT_ROOT/AGENTS.md
-
-When a coding task leaves meaningful unfinished state, update PROJECT_ROOT/HANDOFF.md.
-
-Use agent-check PROJECT_NAME for the standard validation sequence when appropriate.
-
-Never commit, push, force-push, open/update a PR, merge, publish, or deploy unless the user explicitly requests that remote action.
-
-If the task depends on work another ChatGPT chat just performed through Desktop Commander, inspect Desktop Commander's recent tool-call history when useful instead of asking the user to repeat it.
+Prefer targeted reads and native tools, preserve unrelated changes, use agent-check PROJECT_NAME when appropriate, and maintain project HANDOFF.md for unfinished work. Routine actions within scope need no repeated approval; high-risk and remote publication gates remain. Never commit/push unless explicitly requested.
