@@ -1,5 +1,9 @@
 # System Change Log
 
+## 2026-12-06 — Native GTK and Brave tab colors
+
+Replaced managed browser seed with native GTK palette publication through alternating theme wrappers; GTK3 user override retired, UI scale changes republish wrappers. Verified GTK3/4 parsing, isolated live theme transitions, restored Brave session and active-tab highlight, current wrapper parity and no-op behavior. No added services.
+
 ## 2026-12-06 — Bluetooth audio reconnect pacing
 
 Corrected aggressive offline-device paging by extending capped retry delays to 60 s, prioritizing existing audio peers and suppressing outbound connection attempts during active/pending BlueZ media transports. Verified strict compilation, policy tests, live read-only transport/eligibility decision, source/live parity and keyboard attachment. Updated source and cached binary, with activation of the resident helper pending explicit restart approval. No bluetoothd restart, controller power changes, pairing changes or new services. Real interruption and power-cycle verification pending.

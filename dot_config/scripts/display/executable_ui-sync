@@ -226,6 +226,7 @@ if [ -f "$BAR_CONF" ]; then
 fi
 
 # --- GTK theme CSS (explicit font sizes only) ---------------------------------
+gtk_css_changed=0
 for GTK_CSS in "${GTK_CSS_FILES[@]}"; do
 if [ -f "$GTK_CSS" ]; then
     tmp="$(mktemp)"
@@ -237,10 +238,15 @@ if [ -f "$GTK_CSS" ]; then
     ' "$GTK_CSS" >"$tmp"
     if ! cmp -s "$tmp" "$GTK_CSS"; then
         cat "$tmp" >"$GTK_CSS"
+        gtk_css_changed=1
     fi
     rm -f "$tmp"
 fi
 done
+
+if (( gtk_css_changed )) && [ -f "$STATE_HOME/theme/type" ]; then
+    python3 "$HOME/.local/lib/theme_engine/gtk_native.py" "$STATE_HOME/theme"
+fi
 
 # --- swaylock -----------------------------------------------------------------
 mkdir -p "$(dirname "$LOCK_CONF")"

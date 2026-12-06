@@ -20,7 +20,7 @@ from contextlib import contextmanager
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib"))
 from theme_engine.wallpaper_policy import resolve_omarchy_wallpaper_source, wallpaper_path_allowed
-from theme_engine import wallpaper_render, legibility, picker_index, wallpaper_match, brave_policy
+from theme_engine import wallpaper_render, legibility, picker_index, wallpaper_match, gtk_native
 
 
 STATE_DIR = os.path.expanduser("~/.local/state/theme")
@@ -1475,41 +1475,11 @@ def apply_theme(name, no_nvim=False):
     if procs["yazi"] and os.path.join(STATE_DIR, "yazi.toml") in changed_targets:
         spawn_reload(["ya", "emit-to", "0", "app:theme"], "Yazi theme DDS")
 
-    # GTK cache work is only needed when GTK colors or polarity actually changed.
-    # Same-theme no-op reapplies must not spawn D-Bus writes or a Thunar process.
-    gtk_theme_target = os.path.join(STATE_DIR, "gtk.css")
-    gtk_colors_changed = any(p in changed_targets for p in (gtk_theme_target, os.path.join(STATE_DIR, "gtk4.css")))
-    if theme_type != current_type:
-        pref = "prefer-dark" if theme_type == "dark" else "prefer-light"
-        run_ipc(
-            ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", pref],
-            "GTK color-scheme update",
-            timeout=0.75,
-        )
-    if gtk_colors_changed:
-        gtk_theme = "adw-gtk3-dark" if theme_type == "dark" else "adw-gtk3"
-        alt_theme = "adw-gtk3" if theme_type == "dark" else "adw-gtk3-dark"
-        # Momentarily toggle gtk-theme so GTK3/GTK4 runtime engines flush style
-        # caches and re-parse the generated CSS. This stays ordered for real
-        # changes, but disappears entirely from no-op applications.
-        run_ipc(
-            ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", alt_theme],
-            "GTK theme toggle step 1",
-            timeout=0.5,
-        )
-        run_ipc(
-            ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", gtk_theme],
-            "GTK theme toggle step 2",
-            timeout=0.5,
-        )
-        # Do not spawn Thunar just to ask it to quit. Refresh only an existing
-        # daemon/window so its next view sees the new CSS/icon cache.
-        if procs.get("thunar"):
-            run_ipc(["thunar", "--quit"], "Thunar daemon refresh", timeout=0.5)
-
-
-    # Check the browser policy even on a no-op apply to repair missing state.
-    brave_policy.apply(r["bg"])
+    # Alternate native theme names to reload GTK CSS (including Brave).
+    # The managed BrowserThemeColor seed is retired.
+    gtk_changed = gtk_native.apply(STATE_DIR, theme_type)
+    if gtk_changed and procs.get("thunar"):
+        run_ipc(["thunar", "--quit"], "Thunar daemon refresh", timeout=0.5)
 
     # Cava: reload colors only via SIGUSR2 (instantaneous, 0 audio drop)
     if os.path.join(STATE_DIR, "cava.conf") in changed_targets:

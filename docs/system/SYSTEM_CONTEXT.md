@@ -1,5 +1,7 @@
 # Canonical System Context
 
+**2026-12-06 native Brave/GTK theme integration (deployed):** Foto alternates generated Foto-Native-A/B GTK theme names, using packaged adw-gtk3 light/dark bases and rendered GTK3/GTK4 palettes. Native GTK Brave theme with Same as device replaces managed BrowserThemeColor; only the old dedicated color policy was retired. One built-in browser restart restored session and playback; measured active tab lighter than inactive with current palette. Isolated dark/dark/light/dark live reload and wrapper reuse passed without restart. Current wrapper and source/live parity, no-op test and four palette checks passed. Old policy helper retained for rollback, no extra daemon. See docs/theme/theme-implementation.md.
+
 **2026-12-06 Bluetooth audio retry pacing correction:** Diagnosed 49 failed outgoing connections after the original helper activation versus 3 earlier in the boot, median 17.229 s between failures. USB autosuspend disabled, runtime suspended time zero, no bluetoothd restart. New native helper uses capped 60 s backoff and suppresses outgoing audio connection attempts during active/pending MediaTransport1; allows incoming connections and re-arms on transport events. Source/live header, rebuilt cached executable, strict compile and policy tests verified; live read-only snapshot correctly suppresses offline BassBox during connected soundcore playback. Existing resident PID 61635 still runs previous implementation until explicit user-service restart. No power/routing/keyboard changes, no new daemon. Physical reconnect and interruption tests pending; see audio architecture.
 
 **2026-12-06 GPU Screen Recorder recording hotkeys (deployed):** Replaced normal recording start/stop Alt+F9 with left Alt+R and pause/resume Alt+F7 with left Alt+P in app-owned config_ui; retained left Alt+Z overlay and all other shortcuts. Checked installed UI 2.0.1, upstream MGL key enumeration and Sway/xremap bindings. No recorder active; restarted only idle UI, first detached launch did not persist, relaunched through Sway IPC and verified PID 74599 and exact JSON parity except the two hotkey fields. AV1 10-bit 60 FPS 15000 Kbps and system-only audio unchanged. No physical keypress or recording test performed. Backup: ~/.local/state/gsr-letter-hotkeys-5yuc1uz5/config_ui.before.
@@ -8,9 +10,9 @@
 **2026-12-06 source/live reconciliation (verified):** Full chezmoi status with umask 022 is empty. Normal-umask audit reduced 121 file/symlink entries to zero by capturing live preferences, normalizing portable source paths and fixing reviewed managed targets. Original staged Git patch preserved; the working tree still contains substantial accumulated uncommitted changes. Reproducibility and documentation checks passed; Sway, xremap, speaker doctor and service lifecycle checks passed. GTK4 uses derived gtk4.css (zero parser issues across three palettes), GTK3 retains TreeView styling, and scale updates cover both. Active xremap unchanged; undeployed held-arrow candidate preserved outside the repo. Presentation retirement source/live matched and only laptop output was active. See SYSTEM-REPRODUCIBILITY.md for scope and backups. No commit/push yet. Documentation guard: fixed large-list false negatives from grep -q/pipefail; full change-list validation passed 12/12, missing-changelog negative test passed.
 **2026-12-06 presentation shortcut retirement (deployed):** Accidental presentation mode created HEADLESS-1 and moved workspace 2 and keyboard focus off the laptop panel; wl-mirror was itself on the virtual workspace. Restored workspace 2 to eDP-1, terminated only its matching wl-mirror process and verified HEADLESS-1 absent (unplug IPC reported false after removal; subsequent output query confirmed absence). Removed Super+Shift+M and Super+Shift+N from 95-presentation-reload.conf in canonical and live configuration and unbound both via successful live IPC. Super+Shift+R reload shortcut preserved. Source/live content matches, Sway validation exit 0, original Sway PID 1204 and Brave window ID 17 preserved. Existing manual presentation scripts and unrelated dirty edits retained, no Sway restart/reload. Backup: ~/.local/state/presentation-shortcuts-retired-XAmHqC/.
 
-**Brave theme helper latency pass (2026-12-06):** User confirmed mixed mode was caused by Brave's forced Dark preference; follow-system (color_scheme2=0) verified. Optimized the existing scoped seed writer without changing policy contents, sudoers, engine or GTK behavior. 18/18 isolated parity checks, changed helper median 31.899 -> 12.758 ms, installed sudo unchanged helper 45.363 -> 19.176 ms; five adapter tests, source/live hash, active seed parity and lifecycle audit passed. No browser restart or new services. Full visual latency not measured; see docs/theme/theme-implementation.md.
+**Brave theme helper latency pass (2026-12-06; historical):** User confirmed mixed mode was caused by Brave's forced Dark preference; follow-system (color_scheme2=0) verified. Optimized the existing scoped seed writer without changing policy contents, sudoers, engine or GTK behavior. 18/18 isolated parity checks, changed helper median 31.899 -> 12.758 ms, installed sudo unchanged helper 45.363 -> 19.176 ms; five adapter tests, source/live hash, active seed parity and lifecycle audit passed. No browser restart or new services. Full visual latency not measured; see docs/theme/theme-implementation.md.
 
-**Brave Origin managed theme policy — locally deployed (2026-12-06):** theme-set now passes its normalized background to a scoped one-shot Brave policy adapter. Root-owned helper and six-hex sudoers rule are installed; BrowserThemeColor is supported, BrowserColorScheme is unknown on 1.100.62 and omitted. Manual dark seed changes altered sampled browser colors without restarting or interrupting playback; current palette policy, same-seed no-op, five adapter tests, three theme preflights and source/live parity verified. Native GTK publication unchanged; interactive Foto acceptance and exact browser palette fidelity remain pending. See docs/theme/theme-implementation.md for paths, evidence and rollback.
+**Brave Origin managed theme policy — historical, superseded (2026-12-06):** theme-set now passes its normalized background to a scoped one-shot Brave policy adapter. Root-owned helper and six-hex sudoers rule are installed; BrowserThemeColor is supported, BrowserColorScheme is unknown on 1.100.62 and omitted. Manual dark seed changes altered sampled browser colors without restarting or interrupting playback; current palette policy, same-seed no-op, five adapter tests, three theme preflights and source/live parity verified. Native GTK publication unchanged; interactive Foto acceptance and exact browser palette fidelity remain pending. See docs/theme/theme-implementation.md for paths, evidence and rollback.
 
 **Veyl native boot-clock correction — locally deployed:** 2026-12-06: Operator approved local deployment of clock-readiness candidate (version remains 1.1.0). Installed user/Cargo binaries, aliases, root helper and running executable all match SHA-256 `e1a75bb648ab50fd94182ec5b25f4a919442fc767f3bb883806e3ed8b785ba91`. Removed temporary clock-ready.conf from active service; retained it with previous verified binaries in `~/.local/share/veyl-development/artifacts/clock-startup-20261206/local-rollback/`. Existing native-sudo drop-in and clients.json unchanged. BridgeDev deployment receipt `7065e714-5c02-44c5-b0a1-776cd84f61d4`; initial tunnel probes timed out during restart, then OAuth metadata returned HTTP 200, unauthenticated MCP 401, and existing live Veyl connector reported YOLO, 81 tools and sudo UID 0 (job `2011b85be32cf87a16e6cf7adfa15ad0`). Native clock readiness now runs in the gateway startup path. Physical reboot and candidate performance equivalence remain untested. Local source updated, not committed or published; GitHub remains unchanged. Windows worktree preserved.
 
@@ -473,20 +475,21 @@ The block below is maintained by `scripts/sync-system-context.sh` for every dura
 - OS/kernel: `CachyOS` / `7.3.7-2-cachyos`.
 - GPU mode: `AsusMuxDgpu`.
 - NVIDIA: `NVIDIA GeForce RTX 5050 Laptop GPU`, driver `620.85.02`.
-- Sway: `sway version 1.12`; validation: **not required for this commit**.
-- Active output: `unavailable (no reachable Sway IPC session)`.
-- Persisted generated UI scale: `unavailable`.
-- Sway reload path: raw swaymsg reload.
+- Sway: `sway version 1.12`; validation: **PASS**.
+- Active output: `eDP-1, 1920x1200 @ 165.004 Hz, scale 1.35, adaptive sync disabled`.
+- Persisted generated UI scale: `1.35`.
+- Sway reload path: `sway-safe-reload` (validates before `swaymsg reload`).
 - Audio: PipeWire `1.6.12`, WirePlumber `0.5.19`.
-- Default audio sink: `bluez_output.B0_38_E2_78_9B_FE.1`.
+- Default audio sink: `alsa_output.pci-0000_00_1f.3.analog-stereo`.
 - Default audio source: `ghelper-audio`.
 - Root mount: `/dev/nvme0n1p6[/@] btrfs /`.
 - Games mount: `/dev/nvme0n1p5 ntfs3 /mnt/Games`.
 - Windows mount: `/dev/nvme0n1p3 ntfs3 /mnt/windows`.
-- Failed systemd units: system `0`, user `2`.
+- Failed systemd units: system `0`, user `5`.
 
 These values are a convenience snapshot for cross-agent context. Exact runtime-sensitive values must still be re-queried before diagnosis or modification.
 <!-- AUTO:SYSTEM_STATE:END -->
+
 
 
 
