@@ -1,5 +1,11 @@
 # System Change Log
 
+## 2026-12-06 — Bluetooth audio reconnect pacing
+
+Corrected aggressive offline-device paging by extending capped retry delays to 60 s, prioritizing existing audio peers and suppressing outbound connection attempts during active/pending BlueZ media transports. Verified strict compilation, policy tests, live read-only transport/eligibility decision, source/live parity and keyboard attachment. Updated source and cached binary, with activation of the resident helper pending explicit restart approval. No bluetoothd restart, controller power changes, pairing changes or new services. Real interruption and power-cycle verification pending.
+
+**2026-12-06 GPU Screen Recorder recording hotkeys (deployed):** Replaced normal recording start/stop Alt+F9 with left Alt+R and pause/resume Alt+F7 with left Alt+P in app-owned config_ui; retained left Alt+Z overlay and all other shortcuts. Checked installed UI 2.0.1, upstream MGL key enumeration and Sway/xremap bindings. No recorder active; restarted only idle UI, first detached launch did not persist, relaunched through Sway IPC and verified PID 74599 and exact JSON parity except the two hotkey fields. AV1 10-bit 60 FPS 15000 Kbps and system-only audio unchanged. No physical keypress or recording test performed. Backup: ~/.local/state/gsr-letter-hotkeys-5yuc1uz5/config_ui.before.
+
 ## 2026-12-06 Bluetooth reconnect repair
 
 Replaced the connection-state shortcut with permission-state toggling and native BlueZ inventory. Added selected/paired/trusted/unblocked offline audio retry logic to the existing C reconnect helper, preserving manual refusal and HID exclusion. Compiler, policy fixture, dry-run cases, source/live parity and lifecycle audit passed. No new package or service; existing native process unchanged pending activation. Physical power-cycle verification pending. See audio architecture for timings, backup and activation.

@@ -14,6 +14,17 @@
 int main(void) {
     AudioDevice valid={.paired=true,.trusted=true,.audio=true,.powered=true,.selected=true};
     assert(audio_eligible(&valid));
+    assert(!audio_transport_busy("idle"));
+    assert(audio_transport_busy("active"));
+    assert(audio_transport_busy("pending"));
+    assert(audio_transport_busy(""));
+    static const unsigned expected[]={2,4,8,15,30,60,60,60};
+    for(unsigned i=0;i<sizeof(expected)/sizeof(expected[0]);i++) {
+        assert(audio_retry_delay(i,false)==expected[i]);
+        assert(audio_retry_delay(i,true)==60);
+    }
+    assert(audio_retry_delay(UINT32_MAX,false)==60);
+
     for (int i=0;i<7;i++) {
         AudioDevice d=valid;
         switch(i) {

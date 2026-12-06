@@ -1,6 +1,10 @@
 # Canonical System Context
 
-**2026-12-06 Bluetooth reconnect repair:** Fast permission-state audio shortcut and native shared-service reconnect module deployed with source/live parity. Native inventory excludes HID and reads selected trusted audio devices; asynchronous retry only for allowed offline devices, no extra service or scan. Installed list median 49.54 -> 25.29 ms, dry-run 28.19 ms; policy and dry-run checks passed. Existing helper process not restarted; resident audio worker pending explicit activation. Bluetooth and xremap remain active; keyboard attached and headphones connected. See docs/audio/AUDIO_ARCHITECTURE.md for validation and rollback.
+**2026-12-06 Bluetooth audio retry pacing correction:** Diagnosed 49 failed outgoing connections after the original helper activation versus 3 earlier in the boot, median 17.229 s between failures. USB autosuspend disabled, runtime suspended time zero, no bluetoothd restart. New native helper uses capped 60 s backoff and suppresses outgoing audio connection attempts during active/pending MediaTransport1; allows incoming connections and re-arms on transport events. Source/live header, rebuilt cached executable, strict compile and policy tests verified; live read-only snapshot correctly suppresses offline BassBox during connected soundcore playback. Existing resident PID 61635 still runs previous implementation until explicit user-service restart. No power/routing/keyboard changes, no new daemon. Physical reconnect and interruption tests pending; see audio architecture.
+
+**2026-12-06 GPU Screen Recorder recording hotkeys (deployed):** Replaced normal recording start/stop Alt+F9 with left Alt+R and pause/resume Alt+F7 with left Alt+P in app-owned config_ui; retained left Alt+Z overlay and all other shortcuts. Checked installed UI 2.0.1, upstream MGL key enumeration and Sway/xremap bindings. No recorder active; restarted only idle UI, first detached launch did not persist, relaunched through Sway IPC and verified PID 74599 and exact JSON parity except the two hotkey fields. AV1 10-bit 60 FPS 15000 Kbps and system-only audio unchanged. No physical keypress or recording test performed. Backup: ~/.local/state/gsr-letter-hotkeys-5yuc1uz5/config_ui.before.
+
+**2026-12-06 Bluetooth reconnect repair:** Fast permission-state audio shortcut and native shared-service reconnect module deployed with source/live parity. Native inventory excludes HID and reads selected trusted audio devices; asynchronous retry only for allowed offline devices, no extra service or scan. Installed list median 49.54 -> 25.29 ms, dry-run 28.19 ms; policy and dry-run checks passed. At initial deployment the helper was not restarted; subsequently activated at 15:06 IST and superseded by the pacing correction above. Bluetooth and xremap remain active; keyboard attached and headphones connected. See docs/audio/AUDIO_ARCHITECTURE.md for validation and rollback.
 **2026-12-06 source/live reconciliation (verified):** Full chezmoi status with umask 022 is empty. Normal-umask audit reduced 121 file/symlink entries to zero by capturing live preferences, normalizing portable source paths and fixing reviewed managed targets. Original staged Git patch preserved; the working tree still contains substantial accumulated uncommitted changes. Reproducibility and documentation checks passed; Sway, xremap, speaker doctor and service lifecycle checks passed. GTK4 uses derived gtk4.css (zero parser issues across three palettes), GTK3 retains TreeView styling, and scale updates cover both. Active xremap unchanged; undeployed held-arrow candidate preserved outside the repo. Presentation retirement source/live matched and only laptop output was active. See SYSTEM-REPRODUCIBILITY.md for scope and backups. No commit/push yet. Documentation guard: fixed large-list false negatives from grep -q/pipefail; full change-list validation passed 12/12, missing-changelog negative test passed.
 **2026-12-06 presentation shortcut retirement (deployed):** Accidental presentation mode created HEADLESS-1 and moved workspace 2 and keyboard focus off the laptop panel; wl-mirror was itself on the virtual workspace. Restored workspace 2 to eDP-1, terminated only its matching wl-mirror process and verified HEADLESS-1 absent (unplug IPC reported false after removal; subsequent output query confirmed absence). Removed Super+Shift+M and Super+Shift+N from 95-presentation-reload.conf in canonical and live configuration and unbound both via successful live IPC. Super+Shift+R reload shortcut preserved. Source/live content matches, Sway validation exit 0, original Sway PID 1204 and Brave window ID 17 preserved. Existing manual presentation scripts and unrelated dirty edits retained, no Sway restart/reload. Backup: ~/.local/state/presentation-shortcuts-retired-XAmHqC/.
 
@@ -469,7 +473,7 @@ The block below is maintained by `scripts/sync-system-context.sh` for every dura
 - OS/kernel: `CachyOS` / `7.3.7-2-cachyos`.
 - GPU mode: `AsusMuxDgpu`.
 - NVIDIA: `NVIDIA GeForce RTX 5050 Laptop GPU`, driver `620.85.02`.
-- Sway: `sway version 1.12`; validation: **PASS**.
+- Sway: `sway version 1.12`; validation: **not required for this commit**.
 - Active output: `unavailable (no reachable Sway IPC session)`.
 - Persisted generated UI scale: `unavailable`.
 - Sway reload path: raw swaymsg reload.
@@ -479,10 +483,11 @@ The block below is maintained by `scripts/sync-system-context.sh` for every dura
 - Root mount: `/dev/nvme0n1p6[/@] btrfs /`.
 - Games mount: `/dev/nvme0n1p5 ntfs3 /mnt/Games`.
 - Windows mount: `/dev/nvme0n1p3 ntfs3 /mnt/windows`.
-- Failed systemd units: system `0`, user `0`.
+- Failed systemd units: system `0`, user `2`.
 
 These values are a convenience snapshot for cross-agent context. Exact runtime-sensitive values must still be re-queried before diagnosis or modification.
 <!-- AUTO:SYSTEM_STATE:END -->
+
 
 
 

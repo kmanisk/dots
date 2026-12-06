@@ -10,6 +10,7 @@
 #define AUDIO_MAX 64
 #define AUDIO_PATH 256
 #define AUDIO_USEC 1000000ULL
+#define AUDIO_RETRY_MAX_STAGE 5U
 
 typedef struct AudioDevice {
     char path[AUDIO_PATH], address[18], name[256], adapter[AUDIO_PATH];
@@ -31,6 +32,7 @@ typedef struct AudioReconnect {
     size_t count;
     char directory[4096], selection[4096], lock[4096], pending[AUDIO_PATH];
     uint64_t wake;
+    bool peer_connected;
 } AudioReconnect;
 
 static bool audio_uuid(const char *s) {
@@ -126,11 +128,39 @@ static int audio_selection(AudioReconnect *a, AudioDevice *d, size_t count) {
     return result;
 }
 
-/* One ObjectManager snapshot; no inquiry, discovery, or device polling. */
-static int audio_snapshot(AudioReconnect *a, AudioDevice *devices, size_t *count) {
+/* Unknown transport states are conservatively treated as busy. */
+static bool audio_transport_busy(const char *state) {
+    return strcmp(state,"idle")!=0;
+}
+
+static unsigned audio_retry_delay(unsigned stage,bool peer_connected) {
+    static const unsigned delays[]={2,4,8,15,30,60};
+    if(peer_connected)return 60;
+    return delays[stage>AUDIO_RETRY_MAX_STAGE?AUDIO_RETRY_MAX_STAGE:stage];
+}
+
+static int audio_transport_props(sd_bus_message *m,bool *busy) {
+    char state[32]={0};
+    int r=sd_bus_message_enter_container(m,'a',"{sv}");
+    if(r<=0)return r<0?r:-EBADMSG;
+    while((r=sd_bus_message_enter_container(m,'e',"sv"))>0) {
+        const char *key=NULL;
+        if((r=sd_bus_message_read(m,"s",&key))<0)return r;
+        if(!strcmp(key,"State"))r=audio_read_string(m,state,sizeof(state),"s");
+        else r=sd_bus_message_skip(m,"v");
+        if(r<0||(r=sd_bus_message_exit_container(m))<0)return r;
+    }
+    if(r<0)return r;
+    *busy |= audio_transport_busy(state);
+    return sd_bus_message_exit_container(m);
+}
+
+/* One ObjectManager snapshot; no inquiry, discovery, or RF polling. */
+static int audio_snapshot(AudioReconnect *a, AudioDevice *devices, size_t *count,bool *busy) {
     sd_bus_message *req=NULL,*m=NULL;
     sd_bus_error err=SD_BUS_ERROR_NULL;
     *count=0;
+    if(busy)*busy=false;
     int r=sd_bus_message_new_method_call(a->bus,&req,"org.bluez","/",
             "org.freedesktop.DBus.ObjectManager","GetManagedObjects");
     if(r>=0)r=sd_bus_call(a->bus,req,AUDIO_USEC,&err,&m);
@@ -152,6 +182,8 @@ static int audio_snapshot(AudioReconnect *a, AudioDevice *devices, size_t *count
                 if(dev.paired&&dev.audio&&dev.address[0]&&*count<AUDIO_MAX) {
                     devices[(*count)++]=dev;
                 }
+            } else if(busy&&!strcmp(iface,"org.bluez.MediaTransport1")) {
+                if((r=audio_transport_props(m,busy))<0)goto done;
             } else if((r=sd_bus_message_skip(m,"a{sv}"))<0)goto done;
             if((r=sd_bus_message_exit_container(m))<0)goto done;
         }
@@ -180,7 +212,7 @@ static bool audio_eligible(const AudioDevice *d) {
 
 static int audio_list(AudioReconnect *a, bool selected_only) {
     AudioDevice devices[AUDIO_MAX]={0};size_t count;
-    int r=audio_snapshot(a,devices,&count);
+    int r=audio_snapshot(a,devices,&count,NULL);
     if(r<0){fprintf(stderr,"Bluetooth audio inventory: %s\n",strerror(-r));return 1;}
     for(size_t i=0;i<count;i++) {
         AudioDevice *d=&devices[i];
@@ -213,13 +245,11 @@ static int audio_reply(sd_bus_message *m,void *userdata,sd_bus_error *error) {
     a->call=sd_bus_slot_unref(a->call);
     uint64_t now=0;
     sd_event_now(a->event,CLOCK_MONOTONIC,&now);
-    static const unsigned delays[]={2,4,8,12};
     for(size_t i=0;i<a->count;i++) {
         AudioRetry *r=&a->retry[i];
         if(strcmp(r->path,a->pending))continue;
-        unsigned stage=r->stage<3?r->stage:3;
-        r->due=now+delays[stage]*AUDIO_USEC;
-        if(r->stage<3)r->stage++;
+        r->due=now+audio_retry_delay(r->stage,a->peer_connected)*AUDIO_USEC;
+        if(r->stage<AUDIO_RETRY_MAX_STAGE)r->stage++;
     }
     a->pending[0]=0;
     audio_schedule(a,200000);
@@ -239,8 +269,10 @@ static int audio_tick(sd_event_source *s,uint64_t usec,void *userdata) {
         return 0;
     }
     AudioDevice devices[AUDIO_MAX]={0};size_t n=0;
-    int status=audio_snapshot(a,devices,&n);
+    bool busy=false,peer_connected=false;
+    int status=audio_snapshot(a,devices,&n,&busy);
     if(status<0){close(lock);audio_schedule(a,5*AUDIO_USEC);return 0;}
+    for(size_t i=0;i<n;i++)peer_connected |= devices[i].connected;
     uint64_t now=0;sd_event_now(a->event,CLOCK_MONOTONIC,&now);
     AudioRetry next[AUDIO_MAX]={0};size_t count=0;size_t choice=AUDIO_MAX;
     uint64_t earliest=UINT64_MAX;
@@ -248,13 +280,21 @@ static int audio_tick(sd_event_source *s,uint64_t usec,void *userdata) {
         if(!audio_eligible(&devices[i]))continue;
         AudioRetry *r=&next[count];
         memcpy(r->path,devices[i].path,sizeof(r->path));
-        r->due=now;
+        r->due=now+(peer_connected?60*AUDIO_USEC:0);
         for(size_t j=0;j<a->count;j++)
             if(!strcmp(a->retry[j].path,r->path)){*r=a->retry[j];break;}
+        /* On peer connection/disconnection, rebase old retry deadlines. */
+        if(peer_connected!=a->peer_connected)
+            r->due=now+(peer_connected?60*AUDIO_USEC:0);
         if(r->due<earliest){earliest=r->due;choice=count;}
         count++;
     }
     memcpy(a->retry,next,count*sizeof(next[0]));a->count=count;
+    a->peer_connected=peer_connected;
+    /* Do not initiate classic BT pages during pending/active media.
+     * Incoming remote connections remain allowed. A transport state or
+     * object change re-arms this worker without an idle timer. */
+    if(busy){close(lock);return 0;}
     if(choice==AUDIO_MAX){close(lock);return 0;} /* zero timer work when all online/refused */
     if(earliest>now){close(lock);audio_schedule(a,earliest-now);return 0;}
     AudioRetry *r=&a->retry[choice];
@@ -263,7 +303,9 @@ static int audio_tick(sd_event_source *s,uint64_t usec,void *userdata) {
     if(rc>=0)rc=sd_bus_call_async(a->bus,&a->call,req,audio_reply,a,90*AUDIO_USEC);
     sd_bus_message_unref(req);
     if(rc>=0)snprintf(a->pending,sizeof(a->pending),"%s",r->path);
-    else {r->due=now+5*AUDIO_USEC;audio_schedule(a,200000);}
+    else {r->due=now+audio_retry_delay(r->stage,peer_connected)*AUDIO_USEC;
+          if(r->stage<AUDIO_RETRY_MAX_STAGE)r->stage++;
+          audio_schedule(a,200000);}
     close(lock);
     return 0;
 }
@@ -274,17 +316,25 @@ static int audio_changed(sd_bus_message *m,void *userdata,sd_bus_error *error) {
     const char *iface=NULL;
     if(sd_bus_message_read(m,"s",&iface)<0)return 0;
     bool device=!strcmp(iface,"org.bluez.Device1"),adapter=!strcmp(iface,"org.bluez.Adapter1");
-    if(!device&&!adapter)return 0;
+    bool transport=!strcmp(iface,"org.bluez.MediaTransport1");
+    if(!device&&!adapter&&!transport)return 0;
     if(sd_bus_message_enter_container(m,'a',"{sv}")<=0)return 0;
     while(sd_bus_message_enter_container(m,'e',"sv")>0) {
         const char *key=NULL;
         if(sd_bus_message_read(m,"s",&key)<0)break;
-        if((adapter&&!strcmp(key,"Powered"))||(device&&
+        if((transport&&!strcmp(key,"State"))||(adapter&&!strcmp(key,"Powered"))||(device&&
             (!strcmp(key,"Connected")||!strcmp(key,"Blocked")||!strcmp(key,"Paired")||
              !strcmp(key,"Trusted")||!strcmp(key,"UUIDs")))) {
             audio_schedule(a,200000);return 0;
         }
-        if(sd_bus_message_skip(m,"v")<0||sd_bus_message_exit_container(m)<0)break;
+        if(sd_bus_message_skip(m,"v")<0||sd_bus_message_exit_container(m)<0)return 0;
+    }
+    /* A transport may invalidate State instead of providing its new value. */
+    if(transport&&sd_bus_message_exit_container(m)>=0&&
+       sd_bus_message_enter_container(m,'a',"s")>0) {
+        const char *key=NULL;
+        while(sd_bus_message_read(m,"s",&key)>0)
+            if(!strcmp(key,"State")){audio_schedule(a,200000);break;}
     }
     return 0;
 }
