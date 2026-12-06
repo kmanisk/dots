@@ -133,6 +133,10 @@ static bool audio_transport_busy(const char *state) {
     return strcmp(state,"idle")!=0;
 }
 
+static bool audio_outgoing_allowed(bool busy,bool peer_connected) {
+    return !busy && !peer_connected;
+}
+
 static unsigned audio_retry_delay(unsigned stage,bool peer_connected) {
     static const unsigned delays[]={2,4,8,15,30,60};
     if(peer_connected)return 60;
@@ -291,10 +295,10 @@ static int audio_tick(sd_event_source *s,uint64_t usec,void *userdata) {
     }
     memcpy(a->retry,next,count*sizeof(next[0]));a->count=count;
     a->peer_connected=peer_connected;
-    /* Do not initiate classic BT pages during pending/active media.
-     * Incoming remote connections remain allowed. A transport state or
-     * object change re-arms this worker without an idle timer. */
-    if(busy){close(lock);return 0;}
+    /* Protect an established audio peer even when its transport is idle.
+     * Incoming connections and explicit manual connect remain available.
+     * Device/transport changes re-arm this worker; no idle polling. */
+    if(!audio_outgoing_allowed(busy,peer_connected)){close(lock);return 0;}
     if(choice==AUDIO_MAX){close(lock);return 0;} /* zero timer work when all online/refused */
     if(earliest>now){close(lock);audio_schedule(a,earliest-now);return 0;}
     AudioRetry *r=&a->retry[choice];

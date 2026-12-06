@@ -18,6 +18,10 @@ int main(void) {
     assert(audio_transport_busy("active"));
     assert(audio_transport_busy("pending"));
     assert(audio_transport_busy(""));
+    assert(audio_outgoing_allowed(false,false));
+    assert(!audio_outgoing_allowed(true,false));
+    assert(!audio_outgoing_allowed(false,true));
+    assert(!audio_outgoing_allowed(true,true));
     static const unsigned expected[]={2,4,8,15,30,60,60,60};
     for(unsigned i=0;i<sizeof(expected)/sizeof(expected[0]);i++) {
         assert(audio_retry_delay(i,false)==expected[i]);

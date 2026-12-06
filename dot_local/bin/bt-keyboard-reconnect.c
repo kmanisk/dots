@@ -217,71 +217,75 @@ static bool read_line(const char *path, char *buf, size_t size) {
     return true;
 }
 
-static bool is_xremap_attached(void) {
-    DIR *proc = opendir("/proc");
-    if (!proc)
+static bool xremap_pid_attached(long pid) {
+    bool attached = false;
+    if (pid <= 0) return false;
+    char proc_path[256], comm[64];
+    struct stat st;
+    snprintf(proc_path, sizeof proc_path, "/proc/%ld", pid);
+    if (stat(proc_path, &st) != 0 || st.st_uid != getuid()) return false;
+    snprintf(proc_path, sizeof proc_path, "/proc/%ld/comm", pid);
+    if (!read_line(proc_path, comm, sizeof comm) || strcmp(comm, "xremap") != 0)
+        return false;
+    char fd_dir_path[256];
+    snprintf(fd_dir_path, sizeof fd_dir_path, "/proc/%ld/fd", pid);
+    DIR *fds = opendir(fd_dir_path);
+    if (!fds)
         return false;
 
-    uid_t uid = getuid();
+    struct dirent *fdent;
+    while (!attached && (fdent = readdir(fds)) != NULL) {
+        if (fdent->d_name[0] == '.')
+            continue;
+
+        char link_path[1024];
+        char target[4096];
+        int link_len = snprintf(link_path, sizeof link_path, "%s/%s", fd_dir_path, fdent->d_name);
+        if (link_len < 0 || (size_t)link_len >= sizeof link_path)
+            continue;
+        ssize_t n = readlink(link_path, target, sizeof target - 1);
+        if (n <= 0)
+            continue;
+        target[n] = 0;
+
+        const char *prefix = "/dev/input/event";
+        if (strncmp(target, prefix, strlen(prefix)) != 0)
+            continue;
+
+        const char *event_name = strrchr(target, '/');
+        if (!event_name || !event_name[1])
+            continue;
+        event_name++;
+
+        char name_path[512];
+        char device_name[256];
+        snprintf(name_path, sizeof name_path, "/sys/class/input/%s/device/name", event_name);
+        if (read_line(name_path, device_name, sizeof device_name) && strstr(device_name, "Katana S K"))
+            attached = true;
+    }
+    closedir(fds);
+    return attached;
+}
+
+static bool is_xremap_attached(App *app) {
+    uint32_t pid = 0;
+    if (app->user_bus && sd_bus_get_property_trivial(
+        app->user_bus, "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1/unit/xremap_2eservice",
+        "org.freedesktop.systemd1.Service", "MainPID", NULL, 'u', &pid) >= 0
+        && xremap_pid_attached((long)pid))
+        return true;
+    /* Retain discovery fallback if the unit or its primary process is unavailable. */
+    DIR *proc = opendir("/proc");
+    if (!proc) return false;
     bool attached = false;
     struct dirent *ent;
-
     while (!attached && (ent = readdir(proc)) != NULL) {
         char *end = NULL;
-        long pid = strtol(ent->d_name, &end, 10);
-        if (!ent->d_name[0] || !end || *end || pid <= 0)
-            continue;
-
-        char proc_path[256];
-        struct stat st;
-        snprintf(proc_path, sizeof proc_path, "/proc/%ld", pid);
-        if (stat(proc_path, &st) != 0 || st.st_uid != uid)
-            continue;
-
-        char comm[64];
-        snprintf(proc_path, sizeof proc_path, "/proc/%ld/comm", pid);
-        if (!read_line(proc_path, comm, sizeof comm) || strcmp(comm, "xremap") != 0)
-            continue;
-
-        char fd_dir_path[256];
-        snprintf(fd_dir_path, sizeof fd_dir_path, "/proc/%ld/fd", pid);
-        DIR *fds = opendir(fd_dir_path);
-        if (!fds)
-            continue;
-
-        struct dirent *fdent;
-        while (!attached && (fdent = readdir(fds)) != NULL) {
-            if (fdent->d_name[0] == '.')
-                continue;
-
-            char link_path[1024];
-            char target[4096];
-            int link_len = snprintf(link_path, sizeof link_path, "%s/%s", fd_dir_path, fdent->d_name);
-            if (link_len < 0 || (size_t)link_len >= sizeof link_path)
-                continue;
-            ssize_t n = readlink(link_path, target, sizeof target - 1);
-            if (n <= 0)
-                continue;
-            target[n] = 0;
-
-            const char *prefix = "/dev/input/event";
-            if (strncmp(target, prefix, strlen(prefix)) != 0)
-                continue;
-
-            const char *event_name = strrchr(target, '/');
-            if (!event_name || !event_name[1])
-                continue;
-            event_name++;
-
-            char name_path[512];
-            char device_name[256];
-            snprintf(name_path, sizeof name_path, "/sys/class/input/%s/device/name", event_name);
-            if (read_line(name_path, device_name, sizeof device_name) && strstr(device_name, "Katana S K"))
-                attached = true;
-        }
-        closedir(fds);
+        long candidate = strtol(ent->d_name, &end, 10);
+        if (ent->d_name[0] && end && !*end && candidate > 0)
+            attached = xremap_pid_attached(candidate);
     }
-
     closedir(proc);
     return attached;
 }
@@ -391,7 +395,7 @@ static void ensure_xremap(App *app) {
         return;
     }
 
-    if (is_xremap_attached()) {
+    if (is_xremap_attached(app)) {
         if (app->xremap_checks > 0)
             app_log(app, "Katana verified attached to xremap.");
         app->xremap_checks = 0;
@@ -445,9 +449,9 @@ static int connect_timer_cb(sd_event_source *s, uint64_t usec, void *userdata) {
     if (app->connect_timer == s)
         app->connect_timer = NULL;
     sd_event_source_unref(s);
-    connect_once(app);
     // A failed resume, unlock or BlueZ-restart attempt must not be one-shot.
-    schedule_reconnect(app, 5);
+    if (connect_once(app) <= 0)
+        schedule_reconnect(app, 5);
     return 0;
 }
 
@@ -513,10 +517,12 @@ static int connect_once(App *app) {
     if (!app->keyboard_path[0])
         discover_keyboard_path(app);
 
-    if (is_connected(app, &connected) >= 0 && connected) {
+    int status = is_connected(app, &connected);
+    if (status < 0) return status;
+    if (connected) {
         cancel_reconnect(app);
         schedule_ensure_xremap(app, 1);
-        return 0;
+        return 1;
     }
 
     app->connecting = true;
@@ -560,13 +566,8 @@ static int reconnect_timer_cb(sd_event_source *s, uint64_t usec, void *userdata)
         app->reconnect_timer = NULL;
     sd_event_source_unref(s);
 
-    bool connected = false;
-    if (is_connected(app, &connected) >= 0 && connected) {
-        cancel_reconnect(app);
+    if (connect_once(app) > 0)
         return 0;
-    }
-
-    connect_once(app);
 
     if (app->retry_interval < 5)
         app->retry_interval = 5;
@@ -587,11 +588,6 @@ static int reconnect_timer_cb(sd_event_source *s, uint64_t usec, void *userdata)
 }
 
 static int schedule_reconnect(App *app, unsigned delay_sec) {
-    bool connected = false;
-    if (is_connected(app, &connected) >= 0 && connected) {
-        cancel_reconnect(app);
-        return 0;
-    }
     return schedule_timer(app, &app->reconnect_timer, delay_sec, reconnect_timer_cb);
 }
 
@@ -661,6 +657,7 @@ static int on_properties_changed(sd_bus_message *m, void *userdata, sd_bus_error
             app->connecting = false;
             app->connect_slot = sd_bus_slot_unref(app->connect_slot);
             cancel_reconnect(app);
+            cancel_timer(&app->connect_timer);
             app->offline_reported = false;
             app->last_connect_error[0] = 0;
             app->xremap_checks = 0;
@@ -688,6 +685,9 @@ static int on_interfaces_added(sd_bus_message *m, void *userdata, sd_bus_error *
     App *app = userdata;
     const char *path = NULL;
     if (sd_bus_message_read(m, "o", &path) < 0 || !path)
+        return 0;
+    const char *device = strstr(path, "/dev_");
+    if (!device || strchr(device + 1, '/'))
         return 0;
 
     if (app->keyboard_path[0] && strcmp(path, app->keyboard_path) == 0) {
@@ -874,7 +874,7 @@ static int run_check(App *app) {
     }
     printf("keyboard_path=%s\n", app->keyboard_path);
     printf("keyboard_connected=%s\n", connected ? "yes" : "no");
-    printf("xremap_attached=%s\n", connected && is_xremap_attached() ? "yes" : "no");
+    printf("xremap_attached=%s\n", connected && is_xremap_attached(app) ? "yes" : "no");
     printf("system_bus=ok\n");
     printf("user_bus=%s\n", app->user_bus ? "ok" : "unavailable");
     return 0;
@@ -925,8 +925,8 @@ int main(int argc, char **argv) {
         schedule_ensure_xremap(&app, 1);
     } else {
         app_log(&app, "Keyboard not connected at startup. Attempting initial connect...");
-        connect_once(&app);
-        schedule_reconnect(&app, 5);
+        if (connect_once(&app) <= 0)
+            schedule_reconnect(&app, 5);
     }
 
     r = app.user_bus ? audio_start(&app.audio, app.event, app.system_bus) : -ENOTCONN;
