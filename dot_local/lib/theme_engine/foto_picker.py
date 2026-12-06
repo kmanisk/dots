@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+from theme_engine import legibility
+
 HOME = Path.home()
 DETAIL_CACHE = HOME / ".cache/theme/foto-preview-details-v1.json"
 BIN = HOME / ".local/libexec/foto-theme/foto"
@@ -96,17 +98,30 @@ def rows(backend):
         _write_detail_cache(fresh)
     return result
 
+def selection_colors(colors):
+    """Keep palette identity, but make keyboard focus visibly distinct."""
+    result = dict(colors)
+    background = result["background"]
+    selected = legibility.readable(result["selection"], background, 3.0)
+    result["selection"] = selected
+    for role in ("selection-text", "selection-match"):
+        result[role] = legibility.readable(result[role], selected, 4.5)
+    return result
+
+
 def config_text():
     cp = configparser.ConfigParser()
     cp.read(HOME / ".local/state/theme/fuzzel.ini")
     c = cp["colors"]
     roles = {"background":"background","background-2":"background","accent":"match","text":"text","prompt":"match","input":"text","placeholder":"text","match":"match","selection":"selection","selection-text":"selection-text","selection-match":"selection-match","border":"border","counter":"text","message":"text","icon-tile":"background"}
-    lines = []
+    colors = {}
     for name,role in roles.items():
         v = c[role].lstrip("#")
         if not re.fullmatch(r"[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?", v):
             raise ValueError("Invalid active theme color: " + role)
-        lines.append(f'    {name} "{v[:6]}ff"')
+        colors[name] = "#" + v[:6].lower()
+    colors = selection_colors(colors)
+    lines = [f'    {name} "{value[1:]}ff"' for name, value in colors.items()]
     return '''config-version 1
 font "Iosevka Nerd Font Mono" size=17
 theme "tokyo-night"

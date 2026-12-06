@@ -1,5 +1,9 @@
 # System Change Log
 
+## 2026-12-06 — Foto monochrome selection visibility
+
+Enforced selected-row surface and text contrast in the native Foto theme picker without changing authored palettes or other application colors. All 330 cached palettes and four regression tests passed; isolated renderer and live Ash configuration verified. No restart or daemon required.
+
 ## 2026-12-06 — Native GTK and Brave tab colors
 
 Replaced managed browser seed with native GTK palette publication through alternating theme wrappers; GTK3 user override retired, UI scale changes republish wrappers. Verified GTK3/4 parsing, isolated live theme transitions, restored Brave session and active-tab highlight, current wrapper parity and no-op behavior. No added services.

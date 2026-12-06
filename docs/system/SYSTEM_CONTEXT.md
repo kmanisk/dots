@@ -1,5 +1,7 @@
 # Canonical System Context
 
+**2026-12-06 Foto selection contrast guard:** Native theme picker now adjusts only the selected row surface and its text/match colors using existing legibility policy (3:1 surface separation, 4.5:1 text). All 330 cached palettes passed; Ash selection contrast 1.037 -> 3.025. Isolated real renderer and live config/source parity verified. On-demand only, no binary rebuild or background service; see docs/theme/theme-implementation.md.
+
 **2026-12-06 native Brave/GTK theme integration (deployed):** Foto alternates generated Foto-Native-A/B GTK theme names, using packaged adw-gtk3 light/dark bases and rendered GTK3/GTK4 palettes. Native GTK Brave theme with Same as device replaces managed BrowserThemeColor; only the old dedicated color policy was retired. One built-in browser restart restored session and playback; measured active tab lighter than inactive with current palette. Isolated dark/dark/light/dark live reload and wrapper reuse passed without restart. Current wrapper and source/live parity, no-op test and four palette checks passed. Old policy helper retained for rollback, no extra daemon. See docs/theme/theme-implementation.md.
 
 **2026-12-06 Bluetooth audio retry pacing correction:** Diagnosed 49 failed outgoing connections after the original helper activation versus 3 earlier in the boot, median 17.229 s between failures. USB autosuspend disabled, runtime suspended time zero, no bluetoothd restart. New native helper uses capped 60 s backoff and suppresses outgoing audio connection attempts during active/pending MediaTransport1; allows incoming connections and re-arms on transport events. Source/live header, rebuilt cached executable, strict compile and policy tests verified; live read-only snapshot correctly suppresses offline BassBox during connected soundcore playback. Existing resident PID 61635 still runs previous implementation until explicit user-service restart. No power/routing/keyboard changes, no new daemon. Physical reconnect and interruption tests pending; see audio architecture.
@@ -475,10 +477,10 @@ The block below is maintained by `scripts/sync-system-context.sh` for every dura
 - OS/kernel: `CachyOS` / `7.3.7-2-cachyos`.
 - GPU mode: `AsusMuxDgpu`.
 - NVIDIA: `NVIDIA GeForce RTX 5050 Laptop GPU`, driver `620.85.02`.
-- Sway: `sway version 1.12`; validation: **PASS**.
-- Active output: `eDP-1, 1920x1200 @ 165.004 Hz, scale 1.35, adaptive sync disabled`.
-- Persisted generated UI scale: `1.35`.
-- Sway reload path: `sway-safe-reload` (validates before `swaymsg reload`).
+- Sway: `sway version 1.12`; validation: **not required for this commit**.
+- Active output: `unavailable (no reachable Sway IPC session)`.
+- Persisted generated UI scale: `unavailable`.
+- Sway reload path: raw swaymsg reload.
 - Audio: PipeWire `1.6.12`, WirePlumber `0.5.19`.
 - Default audio sink: `alsa_output.pci-0000_00_1f.3.analog-stereo`.
 - Default audio source: `ghelper-audio`.
@@ -489,6 +491,7 @@ The block below is maintained by `scripts/sync-system-context.sh` for every dura
 
 These values are a convenience snapshot for cross-agent context. Exact runtime-sensitive values must still be re-queried before diagnosis or modification.
 <!-- AUTO:SYSTEM_STATE:END -->
+
 
 
 
