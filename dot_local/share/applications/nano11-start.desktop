@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Start Windows
+Comment=Start the Windows virtual machine and open its desktop
+Exec=nano11 launch
+TryExec=nano11
+Icon=distributor-logo-windows
+Terminal=false
+Categories=System;Emulator;
+StartupNotify=false
+NoDisplay=false

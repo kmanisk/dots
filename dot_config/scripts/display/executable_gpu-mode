@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Compatibility CLI: one authoritative GPU transition implementation.
+# Keep the existing Fish aliases and never call the obsolete supergfxctl setter.
+set -euo pipefail
+export PATH="$HOME/.local/bin:/usr/bin:/bin:$PATH"
+switcher="$HOME/.local/bin/gpu-switch"
+usage() {
+    printf '%s\n' 'Usage: gpu-mode [status|plan MODE|switch MODE [--yes]|dgpu|hybrid|igpu|menu]' \
+        'Modes: dgpu/AsusMuxDgpu, hybrid/Hybrid, igpu/eco/Integrated.' \
+        'Use gpu-switch menu for a checked transition and reboot.' \
+        'Legacy reboot command refuses an unguarded reboot.'
+}
+mode() {
+    case "${1,,}" in
+        dgpu|asusmuxdgpu|ultimate) printf 'dgpu\n' ;;
+        hybrid|optimus) printf 'hybrid\n' ;;
+        igpu|eco|integrated) printf 'igpu\n' ;;
+        *) return 2 ;;
+    esac
+}
+case "${1:-status}" in
+    help|-h|--help) usage; exit 0 ;;
+    reboot) echo 'gpu-mode: standalone reboot disabled. Review gpu-switch status and use the normal power menu when safe, or gpu-switch menu for a checked transition.' >&2; exit 2 ;;
+    status|current|-g|--get) [[ $# -le 1 ]] || exit 2; exec "$switcher" status ;;
+    menu) [[ $# -eq 1 ]] || exit 2; exec "$switcher" menu ;;
+    plan)
+        [[ $# -eq 2 ]] || { usage >&2; exit 2; }
+        target=$(mode "$2") || { usage >&2; exit 2; }
+        exec "$switcher" plan "$target"
+        ;;
+    switch|set|apply|-m)
+        [[ $# -ge 2 ]] || { usage >&2; exit 2; }
+        target=$(mode "$2") || { usage >&2; exit 2; }
+        shift 2
+        ;;
+    *)
+        target=$(mode "$1") || { usage >&2; exit 2; }
+        shift
+        ;;
+esac
+[[ $# -eq 0 || ( $# -eq 1 && "$1" == --yes ) ]] || { usage >&2; exit 2; }
+exec "$switcher" "$target" "$@"

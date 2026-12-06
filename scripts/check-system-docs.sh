@@ -56,12 +56,13 @@ fail() {
 
 contains_path() {
     local exact="$1"
-    printf '%s' "$changed_text" | grep -Fxq "$exact"
+    # Avoid SIGPIPE false negatives with pipefail when grep -q exits early.
+    grep -Fxq -- "$exact" <<<"$changed_text"
 }
 
 contains_re() {
     local re="$1"
-    printf '%s' "$changed_text" | grep -Eq "$re"
+    grep -Eq -- "$re" <<<"$changed_text"
 }
 
 if ! contains_path 'docs/system/SYSTEM_CHANGELOG.md'; then
@@ -89,7 +90,7 @@ fi
 
 require_doc_re() {
     local subsystem="$1" re="$2"
-    if ! printf '%s' "$semantic_text" | grep -Eq "$re"; then
+    if ! grep -Eq -- "$re" <<<"$semantic_text"; then
         fail "$subsystem changes require a matching active subsystem document; see docs/system/SUBSYSTEM_MAP.md"
     fi
 }
@@ -97,17 +98,25 @@ require_doc_re() {
 impl_text=""
 printf -v impl_text '%s\n' "${implementation[@]}"
 
+# Consolidated implementations keep the same subsystem-document routing as
+# their previous dot_local/bin paths. Do not require new routing conventions.
+for path in "${implementation[@]}"; do
+    if [[ "$path" =~ ^dot_config/scripts/[^/]+/executable_([^/]+)$ ]]; then
+        impl_text+=$'\n'"dot_local/bin/executable_${BASH_REMATCH[1]}"
+    fi
+done
+
 # Common subsystem routing. Unknown helpers fall back to the generic semantic-doc requirement above.
 if grep -Eq '^(dot_config/(pipewire|wireplumber)/|dot_local/bin/[^/]*(audio|mic|speaker|bt-|bluetooth)|systemd/[^/]*(audio|pipewire|wireplumber|bluetooth))' <<<"$impl_text"; then
-    require_doc_re 'audio/Bluetooth' '^docs/(audio/|system/audio-(pipewire|stack-status)\.md$|ASUS_SPEAKER_DSP_)'
+    require_doc_re 'audio/Bluetooth' '^docs/audio/'
 fi
 
 if grep -Eq '^(dot_config/sway/config\.d/10-display\.conf$|dot_local/bin/[^/]*(vibrance|ctm|nvibr|gpu|brightness|backlight)|dot_config/[^/]*(nvidia|gpu))' <<<"$impl_text"; then
-    require_doc_re 'display/GPU' '^docs/(display/|system/vibrance\.md$)'
+    require_doc_re 'display/GPU' '^docs/display/'
 fi
 
 if grep -Eq '^(dot_config/sway/|dot_local/bin/[^/]*(sway|scratch|keep-awake|screen-|cursor)|dot_config/(foot|xremap)/)' <<<"$impl_text"; then
-    require_doc_re 'Sway/input/desktop' '^docs/system/(sway|swayidle-locking-wakeup|xremap|foot|clipboard-shortcuts)\.md$'
+    require_doc_re 'Sway/input/desktop' '^docs/system/(desktop/(sway|swayidle-locking-wakeup|xremap|clipboard-shortcuts)|terminal/foot)\.md$'
 fi
 
 if grep -Eq '^(dot_config/(theme|fuzzel|rofi|gtk)|dot_local/bin/[^/]*(theme|fuzzel|rofi))' <<<"$impl_text"; then
@@ -115,7 +124,7 @@ if grep -Eq '^(dot_config/(theme|fuzzel|rofi|gtk)|dot_local/bin/[^/]*(theme|fuzz
 fi
 
 if grep -Eq '^(dot_config/(fish|alacritty|nvim|neovim|emacs)/|dot_local/bin/[^/]*(nvim|neovim|terminal|shell))' <<<"$impl_text"; then
-    require_doc_re 'terminal/shell/editor' '^docs/system/(terminal-shell|foot|neovim)\.md$'
+    require_doc_re 'terminal/shell/editor' '^docs/system/terminal/(terminal-shell|foot|neovim)\.md$'
 fi
 
 if grep -Eq '^(dot_config/(MangoHud|steam)/|dot_local/bin/[^/]*(cs2|steam|elden|gta|proton|gamescope|lsfg)|[^/]*(GAMING|GTAIV).*\.md$)' <<<"$impl_text"; then
@@ -131,7 +140,7 @@ if grep -Eq '^(dot_local/bin/[^/]*(rog|asus|fan|battery)|dot_config/[^/]*(asus|r
 fi
 
 if grep -Eq '^(private_etc/(fstab|.*snapper|.*btrfs)|dot_local/bin/[^/]*(mount|btrfs|snapper|rclone)|dot_config/rclone/)' <<<"$impl_text"; then
-    require_doc_re 'storage/filesystem' '^docs/system/(SYSTEM-REPRODUCIBILITY|file-management|rclone)\.md$'
+    require_doc_re 'storage/filesystem' '^docs/system/(SYSTEM-REPRODUCIBILITY|storage/(file-management|rclone))\.md$'
 fi
 
 if grep -Eq '^(private_etc/(default/grub|mkinitcpio|plymouth)|dot_local/[^/]*(grub|plymouth|boot)|run_[^/]*(boot|grub|plymouth))' <<<"$impl_text"; then
@@ -143,7 +152,7 @@ if grep -Eq '^(dot_local/bin/[^/]*(network|wifi|jio)|dot_config/(NetworkManager|
 fi
 
 if grep -Eq '^(AGENTS\.md$|CLAUDE\.md$|dot_agents/|dot_codex/|dot_gemini/|dot_config/opencode/|scripts/(git-hooks/|sync-system-context\.sh$|check-system-docs\.sh$|sync-agent-skills\.sh$)|\.github/workflows/system-docs-check\.yml$|run_(once|after|onchange)_[^/]*agent)' <<<"$impl_text"; then
-    require_doc_re 'agent infrastructure' '^docs/system/(agent-control-plane|SUBSYSTEM_MAP)\.md$'
+    require_doc_re 'agent infrastructure' '^docs/system/(agents/agent-control-plane|SUBSYSTEM_MAP)\.md$'
 fi
 
 if [ "$errors" -ne 0 ]; then

@@ -198,7 +198,7 @@
       "warning": "#eacd61"
     }
   },
-  "display_name": "Arc Blueberry",
+  "display_name": "Arc Blueberry for",
   "name": "arc-blueberry",
   "palette": {
     "accent": "#8eb0e6",
@@ -247,10 +247,9 @@
     "author": "vale-c",
     "branch": "main",
     "commit": "56c0679f161ef7198ba089d070dd8cad0bad5b87",
-    "imported_at": "2026-11-01T01:58:48.970631",
+    "imported_at": "2026-11-02T23:22:20.719584",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/vale-c/omarchy-arc-blueberry"
   },
   "type": "dark"

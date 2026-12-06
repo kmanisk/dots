@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Focus or summon native ChatGPT window to the active workspace; launch on demand if none exists.
+set -euo pipefail
+
+# Check if a ChatGPT window is already present in Sway
+if swaymsg -t get_tree | jq -e '.. | objects | select((.type? == "con" or .type? == "floating_con") and (((.app_id? // "") | test("^chatgpt$"; "i")) or ((.window_properties.class? // "") | test("^chatgpt$"; "i")))) | .id' >/dev/null 2>&1; then
+    CURRENT_WS="$(swaymsg -t get_workspaces | jq -r '.[] | select(.focused) | .name')"
+    if [ -n "$CURRENT_WS" ]; then
+        if swaymsg "[app_id=\"(?i)^chatgpt$\"] move to workspace \"$CURRENT_WS\", focus" >/dev/null 2>&1; then
+            exit 0
+        fi
+        if swaymsg "[class=\"(?i)^chatgpt$\"] move to workspace \"$CURRENT_WS\", focus" >/dev/null 2>&1; then
+            exit 0
+        fi
+    fi
+    exec swaymsg '[app_id="(?i)^chatgpt$"] focus' 2>/dev/null || \
+    exec swaymsg '[class="(?i)^chatgpt$"] focus'
+fi
+
+if command -v chatgpt >/dev/null 2>&1; then
+    exec chatgpt
+fi
+
+# Native client retired; retain the shortcut using the default browser.
+exec xdg-open https://chatgpt.com/

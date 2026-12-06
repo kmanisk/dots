@@ -19,7 +19,9 @@
       "backgrounds/BG2.jpg",
       "backgrounds/BG3.jpg",
       "backgrounds/BG4.jpg",
-      "backgrounds/BG5.jpg"
+      "backgrounds/BG5.jpg",
+      "backgrounds/BG6.jpg",
+      "backgrounds/omarchy-wp.png"
     ]
   },
   "authored": {
@@ -76,16 +78,16 @@
     "BASE0B": "#8fecd5",
     "BASE0C": "#5a676b",
     "BASE0D": "#adf0e9",
-    "BASE0E": "#485362",
+    "BASE0E": "#556274",
     "BASE0F": "#7fa8a0"
   },
   "base_30": {
-    "baby_pink": "#485362",
+    "baby_pink": "#556274",
     "black": "#0a0a0a",
     "black2": "#191f1e",
     "blue": "#adf0e9",
     "cyan": "#5a676b",
-    "dark_purple": "#485362",
+    "dark_purple": "#556274",
     "darker_black": "#050807",
     "folder_bg": "#adf0e9",
     "green": "#8fecd5",
@@ -144,12 +146,12 @@
   },
   "derived": {
     "base_30": {
-      "baby_pink": "#485362",
+      "baby_pink": "#556274",
       "black": "#0a0a0a",
       "black2": "#191f1e",
       "blue": "#adf0e9",
       "cyan": "#5a676b",
-      "dark_purple": "#485362",
+      "dark_purple": "#556274",
       "darker_black": "#050807",
       "folder_bg": "#adf0e9",
       "green": "#8fecd5",
@@ -184,7 +186,7 @@
     "semantic": {
       "accent": "#adf0e9",
       "background": "#0a0a0a",
-      "border": "#322f3b",
+      "border": "#625c74",
       "bright_foreground": "#d2d9db",
       "cursor": "#75dddd",
       "dark_background": "#0a0a0a",
@@ -206,7 +208,7 @@
       "warning": "#a9d1d7"
     }
   },
-  "display_name": "Black Turq",
+  "display_name": "Blackturq",
   "name": "blackturq",
   "palette": {
     "accent": "#adf0e9",
@@ -225,7 +227,7 @@
       "BASE0B": "#8fecd5",
       "BASE0C": "#5a676b",
       "BASE0D": "#adf0e9",
-      "BASE0E": "#485362",
+      "BASE0E": "#556274",
       "BASE0F": "#7fa8a0"
     }
   },
@@ -233,7 +235,7 @@
   "semantic": {
     "accent": "#adf0e9",
     "background": "#0a0a0a",
-    "border": "#322f3b",
+    "border": "#625c74",
     "bright_foreground": "#d2d9db",
     "cursor": "#75dddd",
     "dark_background": "#0a0a0a",
@@ -258,10 +260,9 @@
     "author": "HANCORE-linux",
     "branch": "main",
     "commit": "85b32f217e0303a73cd3973cc89fe16b12480ae0",
-    "imported_at": "2026-11-01T01:59:13.478075",
+    "imported_at": "2026-11-02T23:27:28.181675",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/HANCORE-linux/omarchy-blackturq-theme"
   },
   "type": "dark"

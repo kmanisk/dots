@@ -54,6 +54,6 @@
 
 - [Upstream Repository README](./source-README.md)
 - [ASUS Architecture, DBus Services, and Software Effects](./architecture.md)
-- [System Philosophy & Hardware Control](file:///home/onyx/docs/system/rogtui-hardware-control.md)
-- [Dynamic GPU Architecture](file:///home/onyx/docs/display/dgpu-mode.md)
+- [System Philosophy & Hardware Control](../../system/rogtui-hardware-control.md)
+- [Dynamic GPU Architecture](../../display/gpu/dgpu-mode.md)
 - [Source Code Directory](file:///home/onyx/Projects/rogtui)

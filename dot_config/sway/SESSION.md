@@ -14,10 +14,11 @@ logout/reboot/shutdown begins → one-shot save → Sway exits
   writes `~/.config/sway/session/session.json` atomically (tmp + fsync +
   rename), copies the previous valid snapshot atomically to `session.json.prev`,
   and keeps the last 8 valid snapshots under `session/backups/`.
-- Restore: `sway-session-restore` launches missing apps onto their saved
-  workspaces via Sway IPC, then exits. Already-running apps are never
-  duplicated. Foot terminals receive their saved cwd explicitly with
-  `footclient -D`, so the shared Foot server cwd is never inherited.
+- Restore: At graphical startup or manual call, `sway-session-restore --all`
+  restores saved windows to their workspaces. Terminals restore strictly as clean,
+  interactive Fish shells (`footclient -D <cwd>`), never automatically restarting
+  saved agents, conversations, or TUIs. Already-running windows are not duplicated,
+  and Foot restores cwd with explicit `footclient -D`, avoiding the shared Foot-server cwd.
 
 ## Why no daemon
 
@@ -47,9 +48,11 @@ go to stdout (journal for service runs) plus a desktop notification.
 
 ## Automatic hooks
 
-- Startup: `exec sway-session-restore --all --quiet --wait-ready` in
-  `~/.config/sway/config` — waits up to 5s for Sway IPC (no blind sleep),
-  restores once, exits. No session → does nothing, startup never blocked.
+- Startup: `exec sway-session-restore --all --quiet --wait-ready`
+  in `~/.config/sway/config.d/60-autostart.conf` — waits up to 5s for Sway
+  IPC, restores normal GUI apps and clean terminal shells, and exits. No saved
+  terminal process, conversation or CLI login flow is automatically restarted.
+  Accepts `--terminal-shells` as a compatible no-op flag.
 - Graphical exit: `powermenu` saves first (Sway path on Wayland, i3 path
   on X11) before logout/reboot/shutdown. A manually typed `swaymsg exit`
   bypasses this and is NOT intercepted.
@@ -63,52 +66,55 @@ go to stdout (journal for service runs) plus a desktop notification.
 
 With Foot client/server mode, every terminal surface reports the shared Foot
 server PID to Sway. `/proc/<pid>/cwd` is therefore the server cwd, not the cwd of
-the shell shown in that specific window. The saver recovers per-window cwd from
-the Fish/Pure title (`<cwd> - fish` or `<cwd>: <command> - <current-command>`)
-and falls back to `$HOME` when it cannot prove a terminal cwd. A plain ws1 shell
-saved as `/` by the old server-PID implementation is migrated to `$HOME`; other
-terminal directories and workspaces keep their exact cwd. Multiple Foot windows
-are treated as valid multi-instance session entries.
+the shell shown in that specific window.
+Working directory recovery operates through a multi-tier pipeline:
+1. **Title-based recovery:** Parses Pure/Fish window title format (`<cwd> - fish` or
+   `<cwd>: <command> - <current-command>`). Handles paths with spaces and ~ expansions.
+2. **Process-tree descendant inspection:** When an application replaces the window
+   title (e.g. `btop`, `top`, `nvim`), scans all direct child processes of the Foot
+   server PID and their descendants to match process names and recover `/proc/<child>/cwd`.
+3. **Safe fallbacks:** Falls back to `$HOME` if the directory does not exist or if
+   the server reported `/`.
 
-## Failure behavior
+## General terminal restore and duplicate prevention
 
-- Empty/malformed tree, no Sway socket, or write error → save aborts,
-  `session.json` untouched (exit 1).
-- The current `session.json` is never moved away before a new snapshot is ready.
-  Only a validated current snapshot is copied into `session.json.prev` and the
-  bounded backup history; an invalid current file is never promoted to backup.
-- Malformed/missing session on restore → reported, startup continues
-  (exit 0).
-- Crash: last good `session.json` is never overwritten by a bad snapshot.
-- Restore prunes ghost containers (app identity but no window — e.g.
-  unswallowed placeholders) before duplicate checks, so dead entries
-  never suppress a real launch and never block the cold-boot fallback.
+- All saved terminals restore strictly as clean, interactive Fish shells in their
+  saved working directories (`footclient -D <cwd>`). They never run AGY, Codex,
+  OpenCode, Claude, Gemini, Neovim, or any other CLI tool automatically.
+- When manually typing `agy`, `codex`, or `opencode`, applications launch normally
+  with existing authentication and CLI history preserved.
+- Already-running multi-instance terminals are counted as actual Sway windows,
+  not distinct app IDs. Two live Foot windows cover two saved Foot entries;
+  restores do not create surplus Foot tabs.
+- `sway-session-save --help` and `sway-session-restore --help` are read-only.
+- The shutdown unit calls `sway-session-save --all --quiet --shutdown`.
+  When a valid snapshot was written within 90 seconds (by powermenu), the unit
+  keeps it instead of overwriting it with a possibly partial shutdown tree.
+- Snapshots record `focused_workspace` so restore returns focus to the exact
+  workspace the user was working on.
 
-## Ported i3 behaviors (from git history)
+## Authentication and GNOME Keyring handling
 
-The three lifecycle paths are a direct translation of the proven i3
-architecture (original commit `f885a71`, refined through `693c3e0`,
-`778261f`, `481aa6e`):
+- The machine uses TTY1 autologin (`agetty --autologin onyx`), so PAM does not
+  receive a user password on login, leaving GNOME Keyring's `login.keyring` locked.
+- By ensuring that no CLI tool (such as AGY) is auto-launched at startup, and because
+  Brave uses `--password-store=basic`, no application queries Secret Service on boot.
+  The repeated "The login keyring did not get unlocked" prompt is eliminated.
+- AGY's wrapper (`~/.local/bin/agy`) marks `antigravity-keyring-unavailable` when
+  the keyring is locked, enabling AGY's composite token storage to load its valid
+  file-based OAuth token (`~/.gemini/antigravity-cli/antigravity-oauth-token`)
+  instantly without prompting or failing authentication.
+- GNOME Keyring credentials and encryption remain intact and are never erased.
 
-- Cold-boot fallback: `--all` restore guarantees a terminal on ws1 and
-  a browser on ws2 when no session covered them (global presence check,
-  never duplicates).
-- Steam lifecycle: `--all` save maintains a `steam_was_killed` sidecar;
-  restore never resurrects a deliberately killed Steam.
-- Suspend intentionally does NOT save (matches i3 since `693c3e0` —
-  suspend resumes the same session).
-- A manually typed `swaymsg exit` bypasses the save wrappers, exactly
-  like a manual `i3-msg exit` did on i3.
+## Failure behavior and self-healing
 
-Deliberately not ported: `append_layout` tree reconstruction and the
-placeholder watcher (unneeded under forced-tabbed workspaces),
-`i3-session-menu` (i3-resurrect-based), X11-only `DISPLAY=:0`.
-
-## Disabling
-
-- Auto-restore: comment out the `sway-session-restore ... --wait-ready`
-  `exec` line in `~/.config/sway/config`.
-- Shutdown save: `systemctl --user disable --now sway-session-save.service`.
+- `sway-session-restore` self-heals: if `session.json` is missing or corrupted,
+  it automatically tries `session.json.prev`, then the newest valid file in `backups/`,
+  then legacy workspace files.
+- Cold-boot fallback: ONLY triggers when no saved session exists at all. When a
+  valid session snapshot is loaded, intentionally closed programs are never resurrected.
+- Empty/malformed tree, no Sway socket, or write error → save aborts, `session.json` untouched.
+- Ghost containers (placeholders without live views) are pruned before restoration.
 
 ## Recovery
 

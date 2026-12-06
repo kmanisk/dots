@@ -1,11 +1,9 @@
-function cod --description "Jump to coding directory"
-    if test -d ~/coding
-        cd ~/coding
-    else if test -d ~/Coding
-        cd ~/Coding
-    else if test -d ~/projects
-        cd ~/projects
-    else
-        mkdir -p ~/coding; and cd ~/coding
+function cod --description 'Jump to the coding directory'
+    for dir in "$HOME/Documents/coding" "$HOME/coding" "$HOME/Coding" "$HOME/Projects" "$HOME/projects"
+        if test -d "$dir"
+            cd -- "$dir"
+            return $status
+        end
     end
+    mkdir -p -- "$HOME/coding"; and cd -- "$HOME/coding"
 end

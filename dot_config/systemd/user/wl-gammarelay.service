@@ -1,12 +1,14 @@
 [Unit]
 Description=wl-gammarelay daemon for Wayland display gamma, nightlight & brightness control
 Documentation=https://github.com/MaxVerevkin/wl-gammarelay-rs
+PartOf=graphical-session.target
+After=graphical-session.target
 
 [Service]
 Type=simple
 ExecStart=%h/.local/bin/wl-gammarelay-rs run
-Restart=always
-RestartSec=1
+Restart=on-failure
+RestartSec=2
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target

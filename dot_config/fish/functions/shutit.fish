@@ -1,6 +1,6 @@
-function shutit --description "Sync dotfiles via dall and safely shutdown"
-    echo "Synchronizing dotfiles before shutdown..."
-    dall "auto sync before shutdown"
-    echo "Shutting down system..."
-    sudo poweroff
+function shutit --description 'Save the Sway session and shut down without publishing dotfiles'
+    if set -q SWAYSOCK
+        command sway-session-save --all --quiet; or return $status
+    end
+    systemctl poweroff
 end

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Windows (Nano11)
+Name=Windows
 Comment=Open the Nano11 Windows desktop
 Exec=nano11 workspace
 Icon=distributor-logo-windows

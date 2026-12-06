@@ -176,7 +176,7 @@
     "semantic": {
       "accent": "#7ec8c8",
       "background": "#1c2128",
-      "border": "#4a5568",
+      "border": "#5f6d86",
       "bright_fg": "#ffffff",
       "cursor": "#7ec8c8",
       "error": "#cd9575",
@@ -193,7 +193,7 @@
       "warning": "#d4af37"
     }
   },
-  "display_name": "Blue Ridge Dark",
+  "display_name": "BlueRidge",
   "name": "blueridge-dark",
   "palette": {
     "accent": "#7ec8c8",
@@ -220,7 +220,7 @@
   "semantic": {
     "accent": "#7ec8c8",
     "background": "#1c2128",
-    "border": "#4a5568",
+    "border": "#5f6d86",
     "bright_fg": "#ffffff",
     "cursor": "#7ec8c8",
     "error": "#cd9575",
@@ -240,10 +240,9 @@
     "author": "hipsterusername",
     "branch": "main",
     "commit": "a9e8226138116491c17b3af4b434f3469d456096",
-    "imported_at": "2026-11-01T01:59:17.962428",
+    "imported_at": "2026-11-02T23:28:02.955128",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/hipsterusername/omarchy-blueridge-dark-theme"
   },
   "type": "dark"

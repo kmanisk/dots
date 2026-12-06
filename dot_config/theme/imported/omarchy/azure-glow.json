@@ -175,7 +175,7 @@
     "semantic": {
       "accent": "#00ccff",
       "background": "#0a0f1a",
-      "border": "#00334d",
+      "border": "#00699f",
       "bright_fg": "#ffffff",
       "cursor": "#00ccff",
       "error": "#0099cc",
@@ -219,7 +219,7 @@
   "semantic": {
     "accent": "#00ccff",
     "background": "#0a0f1a",
-    "border": "#00334d",
+    "border": "#00699f",
     "bright_fg": "#ffffff",
     "cursor": "#00ccff",
     "error": "#0099cc",
@@ -239,10 +239,9 @@
     "author": "Hydradevx",
     "branch": "main",
     "commit": "72992693e04c303d1fb76fddb43eaeaba86572bf",
-    "imported_at": "2026-11-01T01:58:58.765176",
+    "imported_at": "2026-11-02T23:24:03.622859",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/Hydradevx/omarchy-azure-glow-theme"
   },
   "type": "dark"

@@ -196,7 +196,7 @@
       "warning": "#ffd166"
     }
   },
-  "display_name": "Asia Neon",
+  "display_name": "Asia Neon - Theme for",
   "name": "asia-neon",
   "palette": {
     "accent": "#a67bff",
@@ -245,10 +245,9 @@
     "author": "sspaeti",
     "branch": "master",
     "commit": "2b284a7d231313f5a58df92673b845fe671f6f9f",
-    "imported_at": "2026-11-01T01:58:51.641938",
+    "imported_at": "2026-11-02T23:22:59.670193",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/sspaeti/omarchy-asia-neon-theme"
   },
   "type": "dark"

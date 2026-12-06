@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""On-demand IPv4 SOCKS5 gateway: all outbound TCP and DNS use the Wi-Fi uplink.
+
+No global routes, interfaces, firewall rules, privileged operations or daemon
+installation. Disconnected Wi-Fi produces connection failures, never fallback.
+"""
+
+import argparse
+import asyncio
+import fcntl
+import ipaddress
+import re
+import signal
+import socket
+import struct
+import sys
+
+SIOCGIFADDR = 0x8915
+DNS_A = re.compile(r"\bIN A ([0-9]+(?:\.[0-9]+){3})\b")
+
+
+def interface_ipv4(iface: str) -> str:
+    if not iface or len(iface.encode()) > 15:
+        raise OSError("invalid interface name")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        request = struct.pack("256s", iface.encode())
+        reply = fcntl.ioctl(probe.fileno(), SIOCGIFADDR, request)
+        return socket.inet_ntoa(reply[20:24])
+
+
+async def wifi_resolve(host: str, iface: str) -> list[str]:
+    try:
+        address = ipaddress.ip_address(host)
+        if address.version != 4:
+            raise ValueError("Wi-Fi proxy currently supports IPv4 destinations")
+        return [str(address)]
+    except ValueError as exc:
+        if ":" in host:
+            raise exc
+
+    # Link-scoped DNS through systemd-resolved; avoids using tether DNS.
+    proc = await asyncio.create_subprocess_exec(
+        "resolvectl", "query", "--interface", iface, "--type", "A", host,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        output, _ = await asyncio.wait_for(proc.communicate(), timeout=7)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.communicate()
+        raise OSError("Wi-Fi DNS timeout") from None
+    if proc.returncode:
+        raise OSError("Wi-Fi DNS lookup failed")
+    matches = DNS_A.findall(output.decode("utf-8", "replace"))
+    if not matches:
+        raise OSError("Wi-Fi DNS returned no IPv4 addresses")
+    return list(dict.fromkeys(matches))
+
+
+async def send_reply(writer: asyncio.StreamWriter, status: int) -> None:
+    writer.write(b"\x05" + bytes([status]) + b"\x00\x01" + b"\x00" * 6)
+    await writer.drain()
+
+
+async def pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+        if writer.can_write_eof():
+            writer.write_eof()
+    except (OSError, ConnectionError, asyncio.CancelledError):
+        pass
+
+
+async def serve_client(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, iface: str
+) -> None:
+    remote_writer = None
+    replied = False
+    try:
+        ver, nmethods = await asyncio.wait_for(reader.readexactly(2), 10)
+        methods = await asyncio.wait_for(reader.readexactly(nmethods), 10)
+        if ver != 5 or 0 not in methods:
+            writer.write(b"\x05\xff")
+            await writer.drain()
+            return
+        writer.write(b"\x05\x00")
+        await writer.drain()
+
+        ver, command, reserved, atyp = await asyncio.wait_for(reader.readexactly(4), 10)
+        if ver != 5 or command != 1 or reserved != 0:
+            await send_reply(writer, 7)
+            return
+        if atyp == 1:
+            hostname = socket.inet_ntoa(await asyncio.wait_for(reader.readexactly(4), 10))
+        elif atyp == 3:
+            length = (await asyncio.wait_for(reader.readexactly(1), 10))[0]
+            if not length:
+                await send_reply(writer, 8)
+                return
+            hostname = (await asyncio.wait_for(reader.readexactly(length), 10)).decode("idna")
+            if hostname.startswith("-"):
+                await send_reply(writer, 8)
+                return
+        else:
+            await send_reply(writer, 8)
+            return
+        port = int.from_bytes(await asyncio.wait_for(reader.readexactly(2), 10), "big")
+        if not port:
+            await send_reply(writer, 1)
+            return
+
+        source = interface_ipv4(iface)
+        destination_ips = await wifi_resolve(hostname, iface)
+        last_error = None
+        for destination in destination_ips:
+            upstream = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                upstream.setblocking(False)
+                upstream.bind((source, 0))
+                await asyncio.wait_for(
+                    asyncio.get_running_loop().sock_connect(upstream, (destination, port)),
+                    timeout=9,
+                )
+                remote_reader, remote_writer = await asyncio.open_connection(sock=upstream)
+                upstream = None
+                break
+            except (OSError, asyncio.TimeoutError) as error:
+                last_error = error
+            finally:
+                if upstream is not None:
+                    upstream.close()
+        if remote_writer is None:
+            raise OSError(f"Wi-Fi outbound connect failed: {last_error}")
+
+        await send_reply(writer, 0)
+        replied = True
+        copies = (
+            asyncio.create_task(pipe(reader, remote_writer)),
+            asyncio.create_task(pipe(remote_reader, writer)),
+        )
+        done, pending = await asyncio.wait(copies, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*copies, return_exceptions=True)
+    except (OSError, ValueError, UnicodeError, ConnectionError, asyncio.TimeoutError,
+            asyncio.IncompleteReadError):
+        if not replied:
+            try:
+                await send_reply(writer, 1)
+            except (OSError, ConnectionError):
+                pass
+    finally:
+        if remote_writer:
+            remote_writer.close()
+            try:
+                await remote_writer.wait_closed()
+            except (OSError, ConnectionError):
+                pass
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except (OSError, ConnectionError):
+            pass
+
+
+async def main(iface: str, port: int) -> None:
+    source = interface_ipv4(iface)
+    server = await asyncio.start_server(
+        lambda reader, writer: serve_client(reader, writer, iface),
+        "127.0.0.1", port,
+    )
+    print(f"app-net: Wi-Fi SOCKS5 listening on 127.0.0.1:{port} "
+          f"(outbound {iface} source {source})", flush=True)
+    stopped = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, stopped.set)
+    async with server:
+        await stopped.wait()
+    pending = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--interface", default="wlan0")
+    parser.add_argument("--port", type=int, default=45115)
+    args = parser.parse_args()
+    if args.port < 1024 or args.port > 65535:
+        parser.error("port must be between 1024 and 65535")
+    try:
+        asyncio.run(main(args.interface, args.port))
+    except (OSError, KeyboardInterrupt) as exc:
+        print(f"app-net: Wi-Fi proxy stopped: {exc}", file=sys.stderr)
+        sys.exit(1)

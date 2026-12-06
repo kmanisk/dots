@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# media-ctl: Unified MPRIS & PipeWire media controller with Mako OSD
+# Supports Play/Pause, Next, Previous, and targeted Brave/Spotify stream Mute
+# ==============================================================================
+set -euo pipefail
+
+TIMEOUT=900
+REPLACE_ID=991049
+PLAYER="brave,spotify"
+
+# Fall back to any active player if preferred players aren't running
+get_player() {
+    if playerctl -l 2>/dev/null | grep -qiE "(brave|spotify)"; then
+        echo "$PLAYER"
+    else
+        echo ""
+    fi
+}
+
+PLAYER_ARG=()
+# Browser stream mute does not use MPRIS; skip unrelated player discovery.
+case "${1:-play-pause}" in
+    mute|mute-toggle) ;;
+    *)
+        TARGET_PLAYER="$(get_player)"
+        if [[ -n "$TARGET_PLAYER" ]]; then
+            PLAYER_ARG=("--player=$TARGET_PLAYER")
+        fi
+        ;;
+esac
+
+notify_media() {
+    local icon="$1"
+    local title="$2"
+    local body="${3:-}"
+    notify-send -r "$REPLACE_ID" -a "Media" -t "$TIMEOUT" -u low -i "$icon" "$title" "$body" 2>/dev/null || true
+}
+
+case "${1:-play-pause}" in
+    play-pause|toggle)
+        if ! command -v playerctl >/dev/null 2>&1; then
+            notify_media "dialog-error" "Media" "playerctl unavailable"
+            exit 1
+        fi
+
+        before="$(playerctl "${PLAYER_ARG[@]}" status 2>/dev/null || true)"
+        if ! playerctl "${PLAYER_ARG[@]}" play-pause >/dev/null 2>&1; then
+            if ! playerctl play-pause >/dev/null 2>&1; then
+                notify_media "multimedia-player" "Media" "No active player"
+                exit 0
+            fi
+        fi
+
+        status="$before"
+        for _ in 1 2 3 4 5; do
+            sleep 0.03
+            status="$(playerctl "${PLAYER_ARG[@]}" status 2>/dev/null || true)"
+            [[ -n "$status" && "$status" != "$before" ]] && break
+        done
+
+        track_title="$(playerctl "${PLAYER_ARG[@]}" metadata xesam:title 2>/dev/null || echo "")"
+        track_artist="$(playerctl "${PLAYER_ARG[@]}" metadata xesam:artist 2>/dev/null || echo "")"
+
+        case "$status" in
+            Playing)
+                notify_media "media-playback-start" "Playing: ${track_title:-Media}" "${track_artist}"
+                ;;
+            Paused)
+                notify_media "media-playback-pause" "Paused: ${track_title:-Media}" "${track_artist}"
+                ;;
+            *)
+                notify_media "multimedia-player" "${status:-Media toggled}" "${track_title}"
+                ;;
+        esac
+        ;;
+
+    next)
+        if playerctl "${PLAYER_ARG[@]}" next >/dev/null 2>&1 || playerctl next >/dev/null 2>&1; then
+            sleep 0.12
+            track_title="$(playerctl "${PLAYER_ARG[@]}" metadata xesam:title 2>/dev/null || echo "Next Track")"
+            track_artist="$(playerctl "${PLAYER_ARG[@]}" metadata xesam:artist 2>/dev/null || echo "")"
+            notify_media "media-skip-forward" "$track_title" "$track_artist"
+        else
+            notify_media "media-skip-forward" "Next Track" "Action sent"
+        fi
+        ;;
+
+    prev|previous)
+        if playerctl "${PLAYER_ARG[@]}" previous >/dev/null 2>&1 || playerctl previous >/dev/null 2>&1; then
+            sleep 0.12
+            track_title="$(playerctl "${PLAYER_ARG[@]}" metadata xesam:title 2>/dev/null || echo "Previous Track")"
+            track_artist="$(playerctl "${PLAYER_ARG[@]}" metadata xesam:artist 2>/dev/null || echo "")"
+            notify_media "media-skip-backward" "$track_title" "$track_artist"
+        else
+            notify_media "media-skip-backward" "Previous Track" "Action sent"
+        fi
+        ;;
+
+    mute|mute-toggle)
+        streams=$(pactl list sink-inputs 2>/dev/null)
+        target_ids=$(awk '/Sink Input #/{id=$3} /application.name = "Brave"/{print substr(id, 2)}' <<<"$streams")
+        if [[ -z "$target_ids" ]]; then
+            notify_media "audio-volume-muted" "Brave Audio" "No active playback stream"
+            exit 0
+        fi
+
+        first_id="${target_ids%%$'\n'*}"
+        is_muted=$(grep -A 10 "Sink Input #$first_id" <<<"$streams" | awk '/Mute:/{print $2}')
+
+        for id in $target_ids; do
+            pactl set-sink-input-mute "$id" toggle 2>/dev/null || true
+        done
+
+        if [[ "$is_muted" == "yes" ]]; then
+            notify_media "audio-volume-high" "Brave Audio" "Unmuted"
+        else
+            notify_media "audio-volume-muted" "Brave Audio" "Muted"
+        fi
+        ;;
+
+    *)
+        echo "Usage: media-ctl {play-pause|next|prev|mute}" >&2
+        exit 1
+        ;;
+esac

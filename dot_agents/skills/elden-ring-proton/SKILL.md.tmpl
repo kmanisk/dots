@@ -1,0 +1,162 @@
+---
+name: elden-ring-proton
+description: Launch configuration, Proton prefix handling, 2x LSFG frame generation, native 1920x1200 scaling bypass, Alt+G menu automation, Item/Enemy/Fog randomizer workflows, binary patching, and troubleshooting guidelines for Elden Ring on CachyOS with Sway Wayland and RTX 5050 Mobile.
+---
+
+## Authority and freshness
+
+This skill is procedural guidance, not a current machine-state authority. Before using any machine-specific path, device name, GPU mode, desktop/session, filesystem, version, or service-state claim below, read `~/.local/share/chezmoi/AGENTS.md`, `~/.local/share/chezmoi/docs/system/SYSTEM_CONTEXT.md`, `~/.local/share/chezmoi/docs/system/SUBSYSTEM_MAP.md`, the owning subsystem documentation, and current repo source; verify live state when available. Higher-authority evidence overrides this skill. Treat dated verification blocks as historical evidence unless re-verified.
+
+# Elden Ring Proton, LSFG & Randomizer Runtime Guide
+
+## Context & Machine Architecture
+- **Host:** ASUS TUF Gaming F16 (i5-13450HX + RTX 5050 Mobile Blackwell `sm_120`).
+- **Session:** Sway (Wayland) with direct scanout (`allow_tearing yes`).
+- **Storage:** `/mnt/Games/NonSteamGames/ELDEN RING/Game/`.
+- **Prefix:** `{{ .chezmoi.homeDir }}/.local/share/Steam/steamapps/compatdata/2703476723`.
+- **Game Version:** v1.17.2 / App Ver 1.17.2 (`Product Version Number: 2.7.2.0`, `86,973,008` bytes in `eldenring.exe`, Steam Build `25827938`).
+- **Proton runner default:** `proton-cachyos-slr` (matches CachyOS BORE kernel), with fallback to `GE-Proton11-7-x86_64`.
+- **Display baseline:** Native 1920x1200 at 165Hz internal panel (`eDP-1`), driven directly by RTX 5050 Mobile (`AsusMuxDgpu`). Desktop UI scale is 1.30.
+
+## Invariants & Critical Runtime Rules
+
+1. **Never run `eldenring.exe` through system Wine:**
+   - Running vanilla Wine directly lacks VKD3D-Proton (DirectX 12 translation) and EAC bypass, resulting in `page fault on read access to 0x0000000000000000`.
+   - Always run through Steam, `eldenring-run`, `eldenring-lsfg`, or `rofi-games` (`Alt + G`).
+
+2. **Binary Executable Permissions:**
+   - Linux Steam container runtime (`pressure-vessel` / `pv-adverb`) requires executable permissions (`+x`) on `eldenring.exe` and `start_protected_game.exe`. If missing, execution fails with `Permission denied`.
+
+3. **Blackwell (RTX 50-series) VKD3D Variables:**
+   - Must set `VKD3D_CONFIG="no_upload_hvv,force_host_cached"`
+   - Must set `PROTON_ENABLE_NVAPI=0` to prevent memory alignment panics on Blackwell mobile silicon.
+
+4. **NVIDIA Offload Environment:**
+   - Direct execution requires: `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only`.
+
+5. **Native 1920x1200 Resolution & Sway Scale Bypass:**
+   - Sway desktop UI scale (1.30) caps Xwayland root geometry to 1476x923, which degrades render quality and disables direct scanout.
+   - `eldenring-lsfg` automatically drops Sway output scale to 1.0 before launch (uncapping Xwayland to native 1920x1200 @ 165Hz with direct scanout) and cleanly restores desktop scale (1.30) upon exit via `EXIT/INT/TERM` traps.
+   - Prefix graphics configuration (`GraphicsConfig.xml`) must maintain native 1920x1200 (`Resolution-FullScreenWidth=1920`, `Resolution-FullScreenHeight=1200`, `Resolution-BorderlessScreenWidth=1920`, `Resolution-BorderlessScreenHeight=1200`).
+
+6. **Lossless Scaling (LSFG-VK) 2x Stabilization & Base Rate:**
+   - Profile `Elden Ring` configured in `~/.config/lsfg-vk/conf.toml` with `multiplier = 2`, `flow_scale = 1.0`, `performance_mode = false`, `preserve_swapchain_image_count = false`, and `pacing_mode = "vsync"`.
+   - The engine is patched to a rock-solid 70.0 FPS base, allowing LSFG 2x to deliver locked 140 FPS on the 165Hz panel with optimal frame pacing and low thermals (~64W GPU power, ~70 C).
+   - Strictly avoid 4x multiplier or Gamescope injection: both produce persistent black fullscreen surfaces on Blackwell mobile.
+
+7. **SIGHUP-Proof Launchers:**
+   - Both `eldenring-lsfg` and `eldenring-run` use `trap '' HUP` and `nohup` wrapping inside `rofi-games` so dismissing the Alt+G menu or closing the terminal cannot terminate the game process.
+
+8. **In-Place Binary Patches (Permanent Offline Fixes):**
+   - **Ultrawide 16:10 Aspect Ratio Bypass:** Removes black letterbox bars on 1920x1200. At offset `27191118` (v1.17.2): replace `74 4f 45 8b 94 cc` (`jz +0x4f`) with `eb 4f 45 8b 94 cc` (`jmp +0x4f`).
+   - **Native Engine Framerate Limit Patch:** Replaces the internal 60.0 FPS limiter with 70.0 FPS. At offset `15226541` (v1.17.2, pattern `c7 43 1c [float]` followed by `eb 6d 89 73 18 eb c7 89 73 18`): patch float value to `1 / 70.0 = 0.014285714` (`a1 0e 6a 3c` in IEEE-754 little-endian).
+   - **60Hz Fullscreen Refresh Lock Removal:** Patch pattern `c7 45 ?? 3c 00 00 00` to zeros.
+   - **Chromatic Aberration Disable:** Replaces CA calculation with zero vector (`66 0f ef c9` `pxor xmm1, xmm1`).
+
+9. **Transmogrify Armor Mod Integration (Cosmetic Showcase):**
+   - Transmogrify Armor (`ertransmogrify.dll` & `ertransmogrify.ini`) resides in `/mnt/Games/NonSteamGames/ELDEN RING/ModEngine2/ModEngine-2.1.0.0-win64/natives/TransmogrifyArmor/`.
+   - Loaded via `external_dlls = [ "natives/TransmogrifyArmor/ertransmogrify.dll" ]` in `config_randomizer_stack.toml`.
+   - In `ertransmogrify.ini`, `include_unobtained_armor = true` allows selecting and visually wearing any armor set in the game from any Site of Grace menu (pure cosmetic showcase) while keeping baseline combat stats intact.
+
+10. **ReShade vs Linux LSFG-VK Swapchain Incompatibility:**
+    - Standard Windows ReShade injects via `dxgi.dll`. On Linux DX12 games running under Proton/VKD3D, both ReShade and `lsfg-vk` hook the presentation swapchain simultaneously.
+    - This hook collision causes instant game crashes, black frames, or breaks LSFG frame generation entirely.
+    - For visual enhancement, use native Vulkan layer `vkBasalt` (`ENABLE_VKBASALT=1`), which natively loads ReShade `.fx` shaders (CAS sharpening, deband, color LUTs) without DLL injection conflicts, or use display hardware vibrance (`intel-drm-ctm-vibrance`).
+
+## Alt+G Game Launcher (`rofi-games`) Architecture
+
+- **Dedicated to Non-Steam Games:** `rofi-games` (`Alt + G`) exclusively displays games residing in `/mnt/Games/NonSteamGames/`.
+- **Removed Entries:** Phantom entries (`Bloodborne (bbport)`, `Bloodborne Settings (GUI)`) and Steam library entries (`Counter-Strike 2`, `Steam library`) are excluded.
+- **Dynamic Auto-Discovery:**
+  - `rofi-games` automatically parses `/mnt/Games/NonSteamGames/`.
+  - Unregistered game directories are auto-detected and added to the menu dynamically with default `nonsteam-run --mangohud --lsfg 2x "<target_exe>"`.
+  - Registered entries in `custom-games.list` are validated against files on disk; deleted or unmounted games disappear automatically.
+- **Standard Layout:**
+  1. `ELDEN RING (Randomizer + 2x LSFG)`
+  2. `ELDEN RING Randomizer (Reroll Seed)`
+  3. `ELDEN RING Fog Gate Randomizer (GUI)`
+  4. Registered non-Steam titles (`Anger Foot`, `Riders Republic`, `Sekiro: Shadows Die Twice`)
+  5. Auto-discovered non-Steam directories
+  6. `Configure LSFG (GUI)`
+  7. `Kill game`
+
+## Randomizer Stack & Workflows
+
+### Architecture & Directories
+- **Item & Enemy Randomizer:** `/mnt/Games/NonSteamGames/ELDEN RING/randomizer/` (`EldenRingRandomizer.exe` v0.12.2).
+- **Fog Gate Randomizer:** `/mnt/Games/NonSteamGames/ELDEN RING/fog/` (`FogMod.exe`).
+- **Mod Engine 2:** `/mnt/Games/NonSteamGames/ELDEN RING/ModEngine2/ModEngine-2.1.0.0-win64/`.
+- **Runtime Prefix:** .NET 8.0 Desktop Runtime is installed in Proton prefix `2703476723`.
+- **GUI Launchers:**
+  - `eldenring-randomizer-gui` (Item & Enemy Randomizer GUI).
+  - `eldenring-fog-gui` (Fog Gate Randomizer GUI).
+
+### GUI Stability & MangoHud Invariant
+- The game launcher writes `MANGOHUD=1` into the prefix's `user_settings.py`.
+- If MangoHud hooks the .NET Avalonia/WinForms Vulkan presentation path of `EldenRingRandomizer.exe`, it crashes with `SIGABRT` (`free(): corrupted unsorted chunks`).
+- `eldenring-randomizer-gui` parks `user_settings.py` during GUI execution and restores it on exit.
+
+### Vanilla Manifest Checksum Mismatch Advisory
+- When clicking "Run with set seed" or generating a seed, the GUI may show unexpected contents for `event/common_func.emevd.dcx` and `event/common.emevd.dcx` because FromSoftware modified routine bytes in later game patches.
+- This is completely non-critical; randomization completes successfully.
+- Updating `randomizer/diste/Base/files.txt` with matching hashes aligns the manifest check and prevents the popup.
+
+### Randomized Textures Invariant
+- **Randomize enemy colors:** Must remain **unchecked** under Misc Options. Enabling this shuffles material color masks, resulting in broken or unnatural enemy textures.
+
+### Progression, Balance & Seed Invariants (Altus Plateau Baseline)
+- **Active Seed:** `1079521189` (keep seed intact to retain current world progression and item placements).
+- **Recommended Challenge & QoL Options:**
+  - `nightday` (**Spawn night bosses at all hours**): Night's Cavalry, Bell Bearing Hunters, and Deathbirds spawn without manual time skipping.
+  - `swapboss` (**Swap bosses between multi-boss fights**): Shuffles duo and gank combinations.
+  - `swaprewards` (**Change boss runes when the boss changes**): Rune rewards dynamically match the actual boss fought rather than zone defaults.
+  - `sombermode` (**Reduce upgrade cost for non-somber weapons**): Requires only 1 smithing stone per level, encouraging testing newly discovered randomized weapons.
+  - `snowfast` (**Add shortcuts in Mountaintops for faster traversal**): Prepares post-Leyndell routing.
+  - **Ignore arena size for boss placement:** Keep **unchecked**. Large bosses (e.g. dragons, Fire Giant) placed in narrow catacombs clip out of bounds or freeze.
+
+### Integration Sequence for Item/Enemy Randomizer + Fog Gate Randomizer
+1. Launch `eldenring-randomizer-gui`.
+2. Under **Misc Options**, check **"Unrestricted item placement for Fog Gate Randomizer"**.
+3. Ensure **"Merge other mod"** is blank.
+4. Click **"Run with set seed"** (or Randomize).
+5. Launch `eldenring-fog-gui`.
+6. Select game exe: `Z:\mnt\Games\NonSteamGames\ELDEN RING\Game\eldenring.exe`.
+7. Click **"Merge other mod"** -> **"Select toml file"** -> choose `config_eldenringrandomizer.toml` from the randomizer folder.
+8. Choose Fog Gate options and click **"Randomize!"**.
+9. Fog Gate Randomizer outputs `config_eldenringfogrando.toml`, which ModEngine 2 loads with prioritized order: `fog` -> `randomizer` -> base game.
+
+### Mod Compatibility Guidelines with Randomizer
+1. **3D Mesh and Model Replacers (Armor, Weapons, Characters):**
+   - Pure `.dcx` mesh replacers dropped into ModEngine 2's `mod/parts/` or `parts/` folder have **zero conflict** with the Randomizer or Fog Mod. They do not alter game logic or `regulation.bin`.
+2. **Text & UI Overhauls (e.g., Detailed Item Descriptions):**
+   - Mods modifying `msg/engus/` to provide exact percentages, scaling numbers, or HUD glyphs (PlayStation controller prompts) are fully compatible and load cleanly via ModEngine 2.
+3. **Overhaul Mods (`regulation.bin` conflict):**
+   - Mods such as *The Convergence*, *Elden Ring Reforged*, or combat moveset overhauls overwrite `regulation.bin`. Merging these with Item/Enemy Randomizer requires manual param merging via DSMapStudio; do not drop raw `regulation.bin` files into the mod directory.
+
+## Verification Checklist
+
+1. Check active configuration:
+   ```bash
+   grep -E 'multiplier|flow_scale|pacing_mode' ~/.config/lsfg-vk/conf.toml
+   ```
+2. Validate Sway scale switching in wrapper:
+   ```bash
+   grep -A 5 "swaymsg output" ~/.local/bin/eldenring-lsfg
+   ```
+3. Test Alt+G menu option generation non-interactively:
+   ```bash
+   bash -c 'head -n 105 ~/.local/bin/rofi-games > /tmp/t.sh; echo "printf \"%s\n\" \"\${options[@]}\"" >> /tmp/t.sh; bash /tmp/t.sh'
+   ```
+4. Verify Transmogrify Armor DLL and config presence:
+   ```bash
+   ls -la "/mnt/Games/NonSteamGames/ELDEN RING/ModEngine2/ModEngine-2.1.0.0-win64/natives/TransmogrifyArmor/"
+   ```
+5. Check binary patch offsets and signatures:
+   ```bash
+   python -c '
+   with open("/mnt/Games/NonSteamGames/ELDEN RING/Game/eldenring.exe", "rb") as f:
+       d = f.read()
+   print("16:10 ultrawide patch:", d[27191118:27191124].hex())
+   print("70 FPS limit patch:", d[15226541:15226548].hex())
+   '
+   ```

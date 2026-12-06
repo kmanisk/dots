@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Toggle Bottom Bar (Polybar) - Alt+0. The ONLY writer of bar_state besides
+# initial setup. Flips the persisted state, then bar-apply enforces it.
+# --force: explicit user action, so the in-game guard is bypassed.
+# ==============================================================================
+export DISPLAY="${DISPLAY:-:0}"
+export PATH="$HOME/.local/bin:$PATH"
+
+SWAY_STATE_FILE="$HOME/.local/state/sway/bar_state"
+POLY_STATE_FILE="$HOME/.config/polybar/bar_state"
+mkdir -p "$HOME/.local/state/sway" "$HOME/.config/polybar"
+
+# Native Sway: use the actual bar state, not potentially stale disk state.
+# Serialize rapid key presses and only persist a successful IPC change.
+if [[ -n "${SWAYSOCK:-}" || -n "${WAYLAND_DISPLAY:-}" ]]; then
+    set -euo pipefail
+    exec 9>"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/sway-bar-toggle.lock"
+    flock -x 9
+    mode=$(swaymsg -t get_bar_config bar-0 -r | jq -er '.mode')
+    case "$mode" in
+        invisible|hide) next=dock; state=true ;;
+        dock|overlay) next=invisible; state=false ;;
+        *) exit 1 ;;
+    esac
+    swaymsg "bar bar-0 mode $next" -r | jq -e 'all(.[]; .success == true)' >/dev/null
+    for file in "$SWAY_STATE_FILE" "$POLY_STATE_FILE"; do
+        tmp=$(mktemp "${file}.XXXXXX")
+        printf '%s\n' "$state" >"$tmp"
+        mv -f -- "$tmp" "$file"
+    done
+    exit 0
+fi
+
+if [ -n "$SWAYSOCK" ] || [ -n "$WAYLAND_DISPLAY" ]; then
+    CURRENT_STATE=$(cat "$SWAY_STATE_FILE" 2>/dev/null || cat "$POLY_STATE_FILE" 2>/dev/null || echo "false")
+else
+    CURRENT_STATE=$(cat "$POLY_STATE_FILE" 2>/dev/null || echo "false")
+fi
+
+case "$CURRENT_STATE" in
+    false|hidden|0|off)
+        echo "true" > "$SWAY_STATE_FILE"
+        echo "true" > "$POLY_STATE_FILE"
+        if [ -n "$SWAYSOCK" ] || [ -n "$WAYLAND_DISPLAY" ]; then
+            swaymsg "bar bar-0 mode dock" >/dev/null 2>&1
+        else
+            "$HOME/.config/polybar/launch.sh" >/dev/null 2>&1 &
+        fi
+        ;;
+    *)
+        echo "false" > "$SWAY_STATE_FILE"
+        echo "false" > "$POLY_STATE_FILE"
+        if [ -n "$SWAYSOCK" ] || [ -n "$WAYLAND_DISPLAY" ]; then
+            swaymsg "bar bar-0 mode invisible" >/dev/null 2>&1
+        else
+            polybar-msg cmd quit 2>/dev/null || true
+            pkill -x polybar 2>/dev/null || true
+            rm -f /run/user/$(id -u)/polybar/ipc.*.sock 2>/dev/null
+        fi
+        ;;
+esac

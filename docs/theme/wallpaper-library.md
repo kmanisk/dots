@@ -1,16 +1,14 @@
 # Central Theme Wallpaper Library
 
-This document owns wallpaper source selection for the system theme engine. Palette compilation remains separate and no resident downloader exists. Runtime wallpaper selection is Omarchy-repository-only: repository-backed Omarchy themes use their own artwork, while non-Omarchy palettes use exact/alias identity first and then an artistic/technical semantic Omarchy donor. The older shared curated library remains maintenance/audit data and is not consumed by runtime switching.
+This document owns wallpaper source selection. Current policy (2026-11-28): preserve theme-owned artwork, then share individual local images only when their measured colors are compatible. Palette compilation remains separate. No resident downloader or matcher.
 
 ## Goals
 
-- Repository-backed Omarchy themes use only artwork from their own theme scope. Discovery version 3 derives canonical wallpaper roots from recorded candidates, so shared-monorepo built-ins cannot see sibling themes' backgrounds.
-- Non-Omarchy palettes may borrow wallpapers only from Omarchy repositories; their colors/theme identity remain unchanged.
-- Exact normalized name/display matches are automatic, known naming differences live in `~/.config/theme/wallpaper-aliases.json`, and unmatched palettes use `~/.config/theme/wallpaper-preferences.json` for artistic/technical semantic donor selection.
-- Semantic ranking is artistic-first, preserves light/dark polarity, and scores theme accent/background/Base16 colors inside the chosen style pool. Solid palette background is only the final fallback, never a generic or stale image.
-- Wallpapers remain suitable for the 1920x1200 panel; shared-library automated selection remains conservative about generative-AI provenance.
-- Source/provenance metadata is durable in chezmoi; image binaries are not committed to Git.
-- No resident service, watcher, polling loop, or background downloader is introduced.
+- Original repository artwork stays authoritative for its owner; Venice's six engravings are exclusive.
+- Shared choices are based on actual image color profiles, not theme names, donor families or light/dark alone.
+- Keep palettes exact, reject hue clashes, reuse existing local image bytes, and preserve explicit solid-only themes.
+- Keep switching and cycling free of runtime image profiling and background services.
+- Preserve source provenance; do not commit image binaries.
 
 ## Central layout
 
@@ -18,23 +16,92 @@ This document owns wallpaper source selection for the system theme engine. Palet
 ~/.local/share/theme/wallpapers/
 ├── manifest.json       # theme mapping + source/provenance metadata; chezmoi-managed
 ├── assets/             # curated shared WebP assets for explicit matched-library use
-└── upstream/           # repository-authoritative per-theme images (Omarchy/GitHub)
+├── upstream/           # repository-authoritative per-theme images (Omarchy/GitHub)
+└── artistic/           # personal curated JPG/WebP supplements, never committed to Git
 ```
 
 The former `~/.cache/theme/wallpapers/` tree was migrated into `upstream/` and is no longer
 the active storage location. `~/.local/state/theme/wallpaper/<theme>` still stores the
-selected filename and `~/.config/current_wallpaper` remains the session-persistence pointer.
+selected root-relative image path (older unique basenames remain readable) and `~/.config/current_wallpaper` remains the session-persistence pointer.
 
 ## Runtime source precedence
 
 **Explicit opt-out takes precedence:** For a curated color-only theme with `assets.background_mode="solid"`, `theme_engine.wallpaper_policy` returns `kind=none` before any own/alias/identity/semantic image matching. `theme-set` applies the theme's own `BASE00` as a Sway solid background instead of downloading or showing wallpaper imagery. Existing themes without this marker continue to use the precedence rules below; see [`curated-solid-palettes.md`](curated-solid-palettes.md).
 
-1. If the theme is a GitHub-backed Omarchy community import or official Omarchy built-in, `upstream/<theme>/` is authoritative. Runtime cycling additionally filters manifest entries through the theme's canonical wallpaper roots; for a shared monorepo such as `omacom/omarchy`, `omarchy-everforest` therefore sees only `themes/everforest/backgrounds/`, never sibling theme directories. The global curated mapping is ignored even if legacy `manifest.json` entries exist.
-2. Import/update treats conventional `backgrounds/`, `wallpapers/`, or `bg/` paths as authoritative and preserves every image in those sets before deleting the temporary clone; Omarchy repository wallpapers have no numeric count cap. Non-UI images elsewhere in the repository are used only when no conventional wallpaper path exists, so lock-screen/README/support artwork is not mixed into a valid background set.
-3. Older imports and caches are repaired lazily from that exact GitHub repository by an on-demand detached one-shot worker. A manifest without repository discovery version 3 triggers a blobless Git tree scan, reuses matching local images, and fetches only newly discovered backgrounds; this upgrades retired five-item caches without a fleet-wide blocking refresh. `theme-set` never waits for network I/O, repeated workers for the same palette are deduplicated, and a completed result is applied only if the same theme is still active. There is no resident fetcher or polling daemon.
-4. For a non-Omarchy palette, `theme_engine.wallpaper_policy` resolves exact normalized theme/display identity and explicit aliases first. Unmatched palettes are classified by name plus palette characteristics into `artistic_oil`, `light_artistic`, `natural_art`, `terminal_technical`, `technical_blueprint`, or `synth_technical`; the donor pool and ranking bias are declared in `~/.config/theme/wallpaper-preferences.json`.
-5. Semantic donor choice filters to repository-backed Omarchy themes with real wallpaper candidates, prefers the same light/dark polarity, then scores accent/background/Base16 color distance plus a small configured aesthetic rank. The donor's `upstream/<donor>/` images are used without replacing the active palette.
-6. Shared `assets/` / Wallhaven mappings are ignored by `theme-set` and `theme-wallpaper`. They remain available only to `theme-wallpaper-library` maintenance/audit commands. If no usable Omarchy donor exists, `theme-set` uses the theme background as a Sway `solid_color` and removes the stale `current_wallpaper` pointer.
+1. Repository-backed themes retain all of their scoped original images, first in the list. Missing own repository bytes can still hydrate via the existing deduplicated one-shot worker.
+2. All eligible themes receive up to ten compatible individual shared images from the offline index, after own originals. A remembered eligible image is preferred; otherwise the first own image, then the first local match, then the solid background. No whole-collection borrowing, exact/alias/semantic donors, or historical Wallhaven theme mappings are used by the current policy.
+3. Only existing provenance-backed local assets from artistic/, assets/, and verified upstream manifests are considered for sharing. Venice's original paths and exact duplicate content hashes are excluded. Repository images remain local and are not copied.
+4. Explicit solid-only palettes bypass both paths. Changed palettes or missing/changed image files invalidate their indexed matches until rebuilding. A late hydration result is re-resolved under the theme lock.
+5. An unindexed new theme can still use its own artwork. Supported import, fetch and sync operations automatically refresh the index after changes; see Automatic maintenance. Explicit fetch/refresh is for a theme's own repository; it is not a shared-library download command.
+
+## Unified color-matched stack (2026-11-28)
+
+The managed `wallpaper_match.py` provides runtime index lookup; `theme-wallpaper-match --rebuild` builds it offline from local images. `theme-art-match` is now a compatibility alias. The old --manifest workflow and donor rules are superseded. Image profiles use a 160x100 16:10 crop, weighted 16-color OKLab clusters, measured mean lightness/chroma and canvas tone from the darkest/lightest 35%. Light/dark is required; ambiguous midtone images are not shared. The actual compiled UI accent and BASE0D signature color guide hue compatibility, with background undertone, chroma coverage and saturation gates. A chromatic accent needs a substantial compatible image-color area; high hue clash is rejected even if other dimensions score well. Muted warm parchment requires a compatible warm surface/earth or sage signature. Exact duplicate content is excluded per list; differently encoded near-duplicates are not guaranteed to be eliminated. Scores are heuristics, not a substitute for visual curation. Original theme-owned images are preserved even when the shared matching rules would reject them.
+
+The builder validates repository/ref/scope, curated hashes and stored historical Wallhaven provenance, caps input files at 50 MiB/64 megapixels, and skips unreadable or unqualified inputs. It writes atomically to ~/.cache/theme/wallpaper-profiles.json and wallpaper-matches.json; uses stat stamps for incremental rebuilding and a single nonblocking maintenance lock. Runtime validates palette fingerprints and indexed file stamps, without decoding images or accessing the network for shared matching. The original repository hydration mechanism remains independent. No new dependencies, daemons, image copies or palette modifications.
+
+Verified across 332 themes: 564 profiled assets including six exclusive Venice images; 558 nonexclusive candidates, 262 distinct referenced image paths and 3,168 shared assignments, 320 matched themes and 12 explicit solid themes. Three candidate files failed profiling (two OSError, one ValueError); non-manifest/invalid-scope files are not shared. First profile/index build 39.66s as a bounded low-priority job (0ed675efeb9b4b29, exit 0); cached scoring pass 0.74s. Runtime index 196 KiB, profile cache 788 KiB; measured CLI listing 90–190ms including process startup, not end-to-end display latency. All assigned pairs, exact hash dedup, fingerprint checks, Venice hashes, actual selection path and live lists were verified. Antique world map appears in Everforest Light, Mapquest, Milkmatcha Light, Quattrocento Light, Rose of Dune and Venice From Above; absent from Catppuccin Latte and Ayu Light. Negative synthetic pink-accent test passed. Existing active Everforest Light map selection was preserved. Physical cycling/display and subjective aesthetic acceptance not yet tested. Backup: ~/.local/state/theme/wallpaper-match.fgwsc0.
+
+```sh
+theme-wallpaper-match             # inspect existing index
+theme-wallpaper-match --rebuild   # optional forced maintenance, not normally needed
+theme-wallpaper list everforest_light
+```
+
+Rebuilds run automatically during existing import and maintenance operations, never as a persistent service. No full clone or bulk download is required.
+
+### Automatic maintenance (2026-11-28)
+
+No manual rebuild is needed in normal supported workflows. Existing theme-sync (including unchanged-source and explicit picker refresh paths), theme import/delete via theme-sync, repository wallpaper fetch/refresh and completed hydration, and shared-library sync/fetch invoke the incremental matcher via wallpaper_maintenance.refresh(). No new service, timer, watcher or extra resident process. Ordinary theme selection and warm wallpaper cycling remain index-only; the existing exceptional cold fetch path refreshes after downloading. A maintenance subprocess runs at nice +15 with a 120-second limit; its existing nonblocking rebuild lock prevents simultaneous writers. Input identity includes compiled theme contents, candidate provenance, and image size/mtime/resolved path. Unchanged input skips decoding, scoring and rewriting; changed input reuses unchanged pixel profiles. An input change during a build rejects publication; failures retain the prior index and report a warning, with stale per-theme/file matches still rejected. Another normal maintenance operation retries if inputs remain changed. A raw file copied without source metadata is not an eligible asset, and arbitrary filesystem edits are not continuously monitored; use the normal import/maintenance workflow. The diagnostic command and optional forced rebuild remain available.
+
+Verified deployed theme-sync automatically refreshed 564 cached profiles in 0.87s; immediate subsequent ensure skipped the rebuild. Isolated fixtures confirmed unchanged inputs do not decode or rewrite, palette-only changes reuse profiles, replaced images reprofile, removed images disappear, and failures are nonfatal. Active theme and wallpaper preserved, source/live parity checked, lifecycle audit zero findings. Actual new network imports and concurrent writer race not exercised. Backup: ~/.local/state/theme/wallpaper-auto.koYf9y.
+
+## Original-resolution wallpaper rendering (2026-11-27)
+
+At user request, original artwork is always sent directly to swaybg, with fill placement unchanged. The display-sized derivative cache is disabled: wallpaper_render.choose returns the original path and no warm task, queue is a no-op, and wset ignores legacy render-path overrides. Existing derivative files are retained inert for rollback, and the old active marker is cleared after a successful apply. theme-set handles migration even if the original wallpaper pointer has not changed. No new daemon or converter process. Cold hydration and source ownership remain unchanged.
+
+Live verification: Venice From Above image 04, 3160x2152 JPEG (3.95 MB), now used by swaybg instead of 1920x1308 derivative (1.53 MB); active palette unchanged. On the 1920x1200 panel, an offline Pillow Lanczos fill comparison gave mean absolute RGB difference 4.154/255 and PSNR 31.70 dB. Three-trial median decode+fit times: original 99.7 ms, derivative 14.7 ms. These measure file processing, not compositor repaint or subjective sharpness. Visual preference remains for user verification. Backup: ~/.local/state/theme/wallpaper-original-9fdwfdoi.
+
+## Historical render cache and first-image latency (2026-11-26; derivative cache superseded)
+
+The deployed `theme_engine.wallpaper_render` stores display-sized derivatives under `${XDG_CACHE_HOME:-$HOME/.cache}/theme/wallpaper-render/`, keyed by source identity and active physical output dimensions. Cache policy: 96 MiB / 64 entries, one low-priority bounded converter using two threads; the active derivative is protected. First use displays the original while conversion warms the cache; unknown or larger output geometries fall back to originals. No resident service or eager bulk conversion. `wset` persists the original pointer atomically. Cold repository hydration attempts the first known scoped image before full discovery/downloads and reuses downloaded bytes. Stale selections are guarded by the existing mutation lock. All 339 theme preflights passed at deployment. A real 5760x3240 PNG decode/scale sample improved from 692 ms to 78 ms using a 2133x1200 derivative (21.13 to 3.29 MiB). Actual display repaint timing and visual acceptance remain unmeasured. All four live files were rechecked against canonical source on 2026-11-26.
+
+## Local artistic supplement (2026-11-27)
+
+Reintroduced a local-only curated supplement following the user's request for painting, artistic photography, and antique-map wallpapers. Selected 17 images (8 dark, 9 light) from pinned Git trees of dusklinux/images, Soliprem/wallpapers and makccr/wallpapers after visually reviewing contact sheets. The Art Institute of Chicago API returned HTTP 403 from the laptop, so no museum API images were imported. One antique map was skipped because its normalized file exceeded the 2 MB per-image budget.
+
+Files live once in `~/.local/share/theme/wallpapers/artistic/`; the managed `~/.config/theme/curated-artwork.json` records source URLs, source and stored SHA-256 hashes, dimensions, file sizes and polarity. Total stored image bytes: 18,182,931 (17.34 MiB). Small JPEGs retain their source bytes; larger images were resized without upscaling to at most 3200x2400 and encoded WebP at high quality. A small existing source up to 3840x2560 can remain unchanged. Original-resolution display policy means these installed assets are passed directly to swaybg, not that larger remote originals are retained. No repository clone, binary commits, or network access on theme switching/cycling.
+
+Repository-scoped images remain first in each eligible theme's list. Local art of matching light/dark polarity and qualifying color score is appended to the interactive list; it never changes a theme palette, and explicit solid-only themes opt out. A remembered local selection can be restored on theme changes; repository hydration respects selected local art. Explicit repository fetch/refresh remains repository-scoped. Existing default repository choice is preserved. Local supplements are shared across themes, not duplicated per theme.
+
+Verified source/live parity, asset SHA-256 integrity, polarity counts, solid opt-out, remembered selection lookup, and actual dark/light CLI list output. No wallpaper was deliberately switched during installation; physical shortcut/display acceptance remains untested. The manifest records provenance but is not a downloader or a guarantee that third-party image redistribution is licensed. Images are for private local use; do not publish them without checking their rights.
+
+Use `theme-wallpaper list`, `theme-wallpaper next`, or `theme-wallpaper set N`. Backup of previous scripts: ~/.local/state/art-curation.vDGhha/. Earlier Dusk supplement documentation referred to files absent at this audit; this entry describes the actual new implementation.
+
+## Historical 17-image artwork assignment (2026-11-27; superseded 2026-11-28)
+
+Historical baseline (not current runtime policy). Replaced the initial polarity-only supplement with actual pixel-to-palette matching. `theme-art-match` profiles the installed image's 16:10 fill crop at 160x100 using 16 weighted color clusters in OKLab, plus the darkest and lightest pixel quartiles. The runtime matcher uses the compiled theme's authored Base16 background, signature accent and syntax colors: 52% accent distance, 28% weighted dominant-color distance, 20% background-tone distance. Light/dark polarity is mandatory; explicit solid palettes are excluded. Each image qualifies only for scores at or below its best-quarter cutoff among eligible same-polarity palettes (absolute score ceiling 24). Each theme gets at most three qualifying images, ranked by score, after repository defaults. No forced weak matches. Runtime reads only the small managed manifest and local paths, without image decoding, internet or a resident worker.
+
+Verified against all 332 compiled palettes: 320 eligible, 195 receive artwork (66 with one, 36 with two, 93 with three), 125 eligible receive none, 12 solid themes excluded. All 17 assets are used; disk bytes and SHA-256 hashes unchanged. Example: Apollo After Dark → The Ninth Wave; Forest Green → Nighthawks; Venice From Above → The Flying Carpet and two Dusk landscapes. This is a numerical color heuristic, not guaranteed aesthetic judgment; manual review remains appropriate. Existing wallpaper pointer unchanged and no saved art selections existed before deployment. Source/live parity, color math, polarity, cutoff, cap, image integrity, and live list tests passed. Actual wallpaper cycling/display not exercised. Backup: ~/.local/state/theme/art-color-match.yA5E5v.
+
+### Expansion resources and workflow
+
+- [Dusk Linux images](https://github.com/dusklinux/images) — dark/light folders; numbered filenames require contact-sheet review. Pinned source f2ba457a316fc0c72346e7ff10309017ba461e28. Do not clone its roughly 2.7 GiB Git history.
+- [Soliprem wallpapers](https://github.com/Soliprem/wallpapers) — `art/` named classical paintings. Pinned source 3cef3266e28a0dee8402578d6027fa6f5508ba3e.
+- [makccr wallpapers](https://github.com/makccr/wallpapers) — `wallpapers/art/`, `wallpapers/maps/`. Pinned source 8564f362310e8a3480ed313e0cf436548ca9e8dc. Some works overlap Soliprem, so deduplicate.
+- [Art Institute of Chicago collection](https://www.artic.edu/collection), [API documentation](https://api.artic.edu/docs/) — public-domain artworks and IIIF image sizes; API returned HTTP 403 from laptop in the prior attempt. Retry only explicitly.
+- [Wallhaven](https://wallhaven.cc/) / [API](https://wallhaven.cc/help/api) — existing historical curated pool; use the provenance safeguards below, not an unfiltered bulk import.
+
+Future expansion: inspect Git tree metadata without cloning; download only promising individual pinned blobs with size limits, review contact sheets, and prefer identifiable human-authored art or museum public-domain scans. Check rights before any redistribution. Select landscape images suitable for 1920x1200; preserve compact originals, otherwise resize without upscaling (target box 3200x2400) and encode high-quality WebP. Aim for <=2 MB per file and an explicit batch storage budget, skip oversize/duplicates. Store once in ~/.local/share/theme/wallpapers/artistic/; add unique art-*.jpg/webp entries to the canonical curated-artwork.json with polarity, source/download URL, source/stored dimensions, byte count and SHA-256 hashes. Do not commit image binaries. Review near-duplicates visually as well as exact hashes. After adding eligible assets and deploying their provenance metadata, use the ordinary theme-sync workflow (matching is automatic):
+
+```sh
+# Deploy any reviewed canonical provenance manifest edits first.
+theme-sync
+theme-wallpaper-match
+theme-wallpaper list
+```
+
+The rebuild verifies curated asset hashes and writes local generated indexes atomically. It does not download, convert, delete or change wallpapers. Update this document and changelog after an accepted expansion.
 
 ## Curated source policy
 
@@ -57,7 +124,7 @@ sync never selects them.
 
 ## Palette matching and deduplication
 
-The shared-library maintenance manifest still uses Wallhaven's discrete color buckets for conservative source discovery, but bucket membership is not authoritative for assignment and the resulting mapping is ignored by repository-authoritative Omarchy themes. After assets are local, `theme-wallpaper-library sync` profiles the actual image pixels with a small
+Historical maintenance algorithm (not the current runtime matcher): the shared-library maintenance manifest uses Wallhaven's discrete color buckets for conservative source discovery, but bucket membership is not authoritative for assignment and the resulting mapping is ignored by repository-authoritative Omarchy themes. After assets are local, `theme-wallpaper-library sync` profiles the actual image pixels with a small
 ImageMagick histogram and records dominant/chromatic colors, mean luminance, and mean saturation.
 Each theme is then scored globally against all vetted assets using:
 
@@ -126,7 +193,7 @@ Wallpaper notifications are intentionally terse: normal wallpaper application sh
 
 **No-op on singleton/solid wallpapers (2026-11-07):** The three interactive cycling commands (`theme-wallpaper next`, `prev`, `random`) return successfully and silently when the active theme explicitly declares `assets.background_mode="solid"`, when exactly one valid scoped cached image exists, or when no valid cache exists and the effective repository candidate set contains at most one image. These paths never start Git discovery, downloader, `wset`/Sway reapplication or a notification, and do not update the wallpaper pointer. Even if an incomplete multi-image fetch yields just one cached file, cycling leaves it alone. Explicit `theme-wallpaper fetch`/`refresh` still downloads on request, and themes with two or more images continue cycling normally; the normal `theme-set` hydration lifecycle is separate from this shortcut. This is a local fast-path guard, not a network check.
 
-`theme-wallpaper` is semantic-identity-aware: Omarchy/GitHub themes use only `upstream/<theme>/`; non-Omarchy palettes use only `upstream/<donor>/` from exact/alias/identity or semantic Omarchy resolution. `theme-set` is always network-free on its critical path. If donor bytes are missing, it temporarily uses `solid_color` and launches `theme-wallpaper hydrate <theme>` as a detached one-shot job. That worker downloads outside the global lock and acquires the lock only to verify the theme is still active and apply the finished image. It never substitutes a shared-library image.
+Current cycling uses own repository images plus compatible local index choices. Non-repository palettes use only the local index or solid fallback. Own repository hydration remains on demand and nonblocking during theme application, and rechecks the active theme and current ownership before applying.
 
 ## Verified state, 2026-11-01
 
@@ -186,4 +253,14 @@ theme-wallpaper-library sync
 theme-wallpaper-library audit
 ```
 
-`omarchy-import --catalog` reconstructs repository-authoritative Omarchy caches while each temporary clone is available. The shared-library commands rebuild/audit the historical curated pool; runtime theme switching does not consume it. Older imported metadata/cache state self-heals lazily on first use through the discovery-versioned repository manifest, so the runtime can expose the full current recorded repository background set without a bulk catalog download.
+`omarchy-import --catalog` reconstructs repository-authoritative Omarchy caches while each temporary clone is available. The shared-library commands rebuild/audit the historical curated pool; the unified matcher may use vetted local assets but ignores its old theme mapping. The existing sync/fetch operations refresh matches automatically after restoring local assets. Older imported metadata/cache state self-heals lazily on first use through the discovery-versioned repository manifest, so the runtime can expose the full current recorded repository background set without a bulk catalog download.
+
+## Exclusive Venice artwork
+
+Venice From Above is an exclusive wallpaper owner (2026-11-28): its six original engravings are reserved for the exact canonical theme venice-from-above. It is excluded from shared light-artistic pools and alias/identity/semantic donor resolution, including alternate theme IDs for the same repository. Other light themes now use the unified color-matched index, not donor collections. All 332 compiled palettes were checked; the 11 former borrowers resolve to other donors, and all other donor assignments are unchanged. No artwork files deleted, palettes edited, or active wallpaper deliberately switched. Backup: ~/.local/state/theme/venice-exclusive.pdST8v. Actual desktop cycling not tested.
+
+## 2026-11-30 — Exclusive artistic and identity-specific wallpaper collections
+
+User approved extending Venice-style exclusivity to distinctive authored themes. Central ownership policy in wallpaper_policy.py protects Batman, Batou, Bauhaus, Berserk 1997, Black Mesa, Blade Rainner, Cathedral of Static, Circuit Horizon, EVA-01, Greek Noir, Luna XP, Matrix, Omatrix, Terminator, The Impossible Hotel, The Matrix, Unit EVA-001, Van Gogh, Vault, Venice From Above, Windows Dark Mode, Winslow and Xenobotany Lab No. 7. Twenty-one are currently compiled; Terminator and The Impossible Hotel are reserved if restored. Related installed Matrix/EVA variants are intentionally included. Protected owners use only their own scoped repository images; aliases of protected repositories do not borrow or donate. Shared matcher excludes both protected recipients and protected original asset hashes, including exact copies elsewhere in its eligible inventory. Index policy token invalidates stale indexes without invalidating reusable image profiles. Existing automatic maintenance remains the only rebuild workflow; no new background process, service, timer or watcher.
+
+Validated isolated and deployed indexes against all 331 compiled themes: 21 exclusive, 12 solid-only, 298 with shared matches; 119 distinct protected hashes excluded, 2,882 shared assignments, 572 profiles, three unreadable/invalid candidates skipped. Batman 14 originals/0 shared, Van Gogh 8/0, Venice 6/0, Everforest Light 10 shared. Runtime rejects pre-policy indexes; repository alias and source/live parity tests passed. Live index rebuild 0.66s; subsequent ensure skipped unchanged work. Batman preflight passes, active palette and wallpaper unchanged (already on original Dark Knight Smoke). Physical cycling not exercised. Backup: ~/.local/state/theme/wallpaper-exclusive.ninBRi. No theme JSON or wallpaper bytes changed.

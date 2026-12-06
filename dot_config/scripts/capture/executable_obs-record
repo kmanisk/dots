@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Safe on-demand OBS recording controller via authenticated OBS WebSocket v5.
+
+Never start a second OBS while one is running or signal/terminate OBS as fallback.
+"""
+from __future__ import annotations
+
+import base64
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+
+HOST = '127.0.0.1'
+PORT = 4455
+CONFIG = Path.home() / '.config/obs-studio/plugin_config/obs-websocket/config.json'
+GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+MAX_FRAME = 2_097_152
+
+class OBSControlError(Exception):
+    pass
+
+
+def notify(message: str, *, error: bool = False) -> None:
+    try:
+        subprocess.run(
+            ['notify-send', '-a', 'OBS Studio', '-t', '2500', '-u', 'critical' if error else 'low',
+             'OBS Studio', message],
+            check=False, timeout=1.5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def running() -> bool:
+    return subprocess.run(
+        ['pgrep', '-u', str(os.getuid()), '-x', 'obs'],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    ).returncode == 0
+
+
+def read_exact(reader, n: int) -> bytes:
+    value = reader.read(n)
+    if len(value) != n:
+        raise OBSControlError('OBS closed the WebSocket connection')
+    return value
+
+
+def send_frame(sock: socket.socket, payload: bytes, op: int = 1) -> None:
+    mask = os.urandom(4)
+    n = len(payload)
+    if n < 126:
+        header = bytes((0x80 | op, 0x80 | n))
+    elif n < 65536:
+        header = bytes((0x80 | op, 0x80 | 126)) + struct.pack('!H', n)
+    else:
+        header = bytes((0x80 | op, 0x80 | 127)) + struct.pack('!Q', n)
+    sock.sendall(header + mask + bytes(v ^ mask[i % 4] for i, v in enumerate(payload)))
+
+
+def recv_json(reader, sock: socket.socket) -> dict:
+    total = 0
+    parts = []
+    while True:
+        b0, b1 = read_exact(reader, 2)
+        if b0 & 0x70:
+            raise OBSControlError('Unexpected WebSocket flags')
+        op, fin = b0 & 0x0F, b0 & 0x80
+        length = b1 & 0x7F
+        if length == 126:
+            length = struct.unpack('!H', read_exact(reader, 2))[0]
+        elif length == 127:
+            length = struct.unpack('!Q', read_exact(reader, 8))[0]
+        if length + total > MAX_FRAME or (b1 & 0x80):
+            raise OBSControlError('Oversize or masked server frame')
+        data = read_exact(reader, length)
+        if op == 9:  # ping
+            send_frame(sock, data, 10)
+            continue
+        if op == 10:  # pong
+            continue
+        if op == 8:
+            raise OBSControlError('OBS rejected or closed the connection')
+        if op not in (0, 1):
+            raise OBSControlError('Unexpected WebSocket frame type')
+        parts.append(data)
+        total += length
+        if fin:
+            try:
+                result = json.loads(b''.join(parts))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise OBSControlError('Malformed OBS WebSocket response') from exc
+            if not isinstance(result, dict):
+                raise OBSControlError('Malformed OBS response')
+            return result
+
+
+def authenticate(hello: dict) -> dict:
+    challenge = hello.get('d', {}).get('authentication')
+    identify = {'rpcVersion': 1, 'eventSubscriptions': 0}
+    if not challenge:
+        raise OBSControlError('OBS WebSocket has no authentication; refusing insecure control')
+    try:
+        config = json.loads(CONFIG.read_text())
+        if config.get('auth_required') is not True or not config.get('server_enabled'):
+            raise OBSControlError('OBS WebSocket authentication is not enabled')
+        password = config['server_password']
+        if not isinstance(password, str) or not password:
+            raise OBSControlError('OBS WebSocket password unavailable')
+        secret = base64.b64encode(hashlib.sha256((password + challenge['salt']).encode()).digest())
+        digest = hashlib.sha256(secret + challenge['challenge'].encode()).digest()
+        identify['authentication'] = base64.b64encode(digest).decode()
+    except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise OBSControlError('Could not read local OBS WebSocket credentials') from exc
+    return {'op': 1, 'd': identify}
+
+
+def obs_request(command: str) -> dict:
+    try:
+        with socket.create_connection((HOST, PORT), timeout=1.5) as sock:
+            sock.settimeout(2.0)
+            with sock.makefile('rb') as reader:
+                nonce = base64.b64encode(os.urandom(16)).decode()
+                headers = (
+                    f'GET / HTTP/1.1\r\nHost: {HOST}:{PORT}\r\n'
+                    'Upgrade: websocket\r\nConnection: Upgrade\r\n'
+                    f'Sec-WebSocket-Key: {nonce}\r\nSec-WebSocket-Version: 13\r\n\r\n'
+                )
+                sock.sendall(headers.encode('ascii'))
+                status = reader.readline(4096)
+                if b' 101 ' not in status:
+                    raise OBSControlError('OBS WebSocket upgrade failed')
+                response_headers: dict[str, str] = {}
+                while True:
+                    line = reader.readline(4096)
+                    if not line or line == b'\r\n':
+                        break
+                    if b':' in line:
+                        k, v = line.decode('ascii', errors='replace').split(':', 1)
+                        response_headers[k.lower()] = v.strip()
+                expected = base64.b64encode(hashlib.sha1((nonce + GUID).encode()).digest()).decode()
+                if response_headers.get('sec-websocket-accept') != expected:
+                    raise OBSControlError('Invalid OBS WebSocket handshake')
+                hello = recv_json(reader, sock)
+                if hello.get('op') != 0:
+                    raise OBSControlError('Missing OBS Hello message')
+                send_frame(sock, json.dumps(authenticate(hello)).encode())
+                identified = recv_json(reader, sock)
+                if identified.get('op') != 2:
+                    raise OBSControlError('OBS WebSocket authentication failed')
+                reqid = os.urandom(8).hex()
+                request = {'op': 6, 'd': {'requestType': command, 'requestId': reqid}}
+                send_frame(sock, json.dumps(request).encode())
+                response = recv_json(reader, sock)
+                if response.get('op') != 7 or response.get('d', {}).get('requestId') != reqid:
+                    raise OBSControlError('Unexpected OBS WebSocket reply')
+                return response['d']
+    except (OSError, TimeoutError) as exc:
+        raise OBSControlError('OBS WebSocket is unreachable') from exc
+
+
+def check_ok(response: dict, what: str) -> dict:
+    if not response.get('requestStatus', {}).get('result'):
+        raise OBSControlError(
+            f'{what} failed: {response.get("requestStatus", {}).get("comment", "OBS refused the command")}'
+        )
+    return response.get('responseData', {})
+
+
+def status() -> dict:
+    return check_ok(obs_request('GetRecordStatus'), 'Status request')
+
+
+def start() -> None:
+    if running():
+        s = status()  # If socket unavailable, do NOT launch another OBS.
+        if s.get('outputActive'):
+            notify('Recording already active')
+            return
+        check_ok(obs_request('StartRecord'), 'Start recording')
+        notify('Recording started')
+        return
+    subprocess.Popen(
+        ['obs', '--startrecording'],
+        env=dict(os.environ, QT_QPA_PLATFORM='wayland', QT_SCALE_FACTOR='1.0'),
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+    notify('Opening OBS and requesting recording start')
+
+
+def stop() -> None:
+    if not running():
+        notify('OBS is not running')
+        return
+    s = status()
+    if not s.get('outputActive'):
+        notify('Not recording')
+        return
+    response = check_ok(obs_request('StopRecord'), 'Stop recording')
+    filename = Path(response.get('outputPath') or '').name
+    notify(f'Recording saved: {filename}' if filename else 'Recording stopped and saved')
+
+
+def main(argv: list[str]) -> int:
+    action = argv[1].lower() if len(argv) == 2 else ('toggle' if len(argv) == 1 else '')
+    if action not in ('start', 'stop', 'toggle', 'status'):
+        print('Usage: obs-record [start|stop|toggle|status]', file=sys.stderr)
+        return 2
+    # Short-lived mutual exclusion, not an idle daemon.
+    lockroot = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}'))
+    lock = lockroot / 'obs-record.lock'
+    try:
+        with lock.open('a+b') as fd:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            if action == 'start':
+                start()
+            elif action == 'stop':
+                stop()
+            elif action == 'toggle':
+                if running() and status().get('outputActive'):
+                    stop()
+                else:
+                    start()
+            else:
+                if not running():
+                    print('OBS is not running')
+                    return 1
+                s = status()
+                print(f'Active: {s.get("outputActive", False)}')
+                print(f'Timecode: {s.get("outputTimecode", "")}')
+                print(f'Bytes: {s.get("outputBytes", 0)}')
+            return 0
+    except (OBSControlError, OSError) as exc:
+        print(f'obs-record: {exc}', file=sys.stderr)
+        notify(str(exc), error=True)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

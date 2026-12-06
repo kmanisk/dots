@@ -19,7 +19,8 @@
       "backgrounds/02-guts-colored.jpg",
       "backgrounds/03-guts-black.webp",
       "backgrounds/04-guts-gruvbox.jpg",
-      "backgrounds/05-black-swordsman-forest.jpg"
+      "backgrounds/05-black-swordsman-forest.jpg",
+      "backgrounds/06-skull-knight.jpg"
     ]
   },
   "authored": {
@@ -183,7 +184,7 @@
     "semantic": {
       "accent": "#c0402d",
       "background": "#110f0d",
-      "border": "#3a342d",
+      "border": "#6e6255",
       "bright_foreground": "#ebe3d0",
       "dark_background": "#0c0a09",
       "dark_foreground": "#8f8672",
@@ -231,7 +232,7 @@
   "semantic": {
     "accent": "#c0402d",
     "background": "#110f0d",
-    "border": "#3a342d",
+    "border": "#6e6255",
     "bright_foreground": "#ebe3d0",
     "dark_background": "#0c0a09",
     "dark_foreground": "#8f8672",
@@ -255,10 +256,9 @@
     "author": "gustavohariel",
     "branch": "main",
     "commit": "a0fd3a605d988a97c67ede57b5478339109d401d",
-    "imported_at": "2026-11-01T01:59:07.135728",
+    "imported_at": "2026-11-02T23:25:52.557690",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/gustavohariel/omarchy-berserk-1997-theme"
   },
   "type": "dark"

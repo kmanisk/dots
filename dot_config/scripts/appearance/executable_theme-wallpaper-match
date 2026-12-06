@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Offline, bounded local wallpaper profiling and matching; no downloads."""
+import argparse
+import hashlib
+import fcntl
+import json
+import os
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, str(Path.home()/".local/lib"))
+# Allow canonical-source validation before deployment.
+if os.environ.get("THEME_MATCH_SOURCE_LIB"):
+    sys.path.insert(0,os.environ["THEME_MATCH_SOURCE_LIB"])
+from theme_engine import wallpaper_match as m
+from theme_engine import wallpaper_policy as policy
+from theme_engine.curated_artwork import lab
+from theme_engine.wallpaper_match import signature
+
+CACHE=Path.home()/".cache/theme/wallpaper-profiles.json"
+MAX_PIXELS=64_000_000
+MAX_BYTES=50*1024*1024
+
+
+def load(path):
+    try:return json.loads(path.read_text())
+    except (OSError,ValueError):return {}
+
+
+def atomic(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,name=tempfile.mkstemp(prefix=".wallpaper-match-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w") as f:
+            json.dump(data,f,separators=(",",":"));f.write("\n")
+        os.replace(name,path)
+    finally:
+        if os.path.exists(name):os.unlink(name)
+
+
+def profile(path):
+    from PIL import Image,ImageOps
+    with Image.open(path) as im:
+        if im.width*im.height > MAX_PIXELS:
+            raise ValueError("pixel budget")
+        im.draft("RGB",(320,200))
+        im=ImageOps.exif_transpose(im)
+        im.thumbnail((480,480),Image.Resampling.LANCZOS)
+        im=ImageOps.fit(im.convert("RGB"),(160,100),method=Image.Resampling.LANCZOS)
+        q=im.quantize(colors=16,method=Image.Quantize.MEDIANCUT)
+        pal=q.getpalette()
+        sw=[(lab("#"+"".join(f"{v:02x}" for v in pal[3*i:3*i+3])),n/16000)
+            for n,i in q.getcolors()]
+    mean=sum(c[0]*w for c,w in sw)
+    mode="light" if mean>=62 else "dark" if mean<=55 else "mixed"
+    # Tone is the weighted lightest/darkest 35%, representing image canvas.
+    left=.35; sums=[0.,0.,0.]
+    for c,w in sorted(sw,key=lambda x:x[0][0],reverse=mode=="light"):
+        take=min(left,w)
+        for i in range(3):sums[i]+=take*c[i]
+        left-=take
+        if left<=1e-8:break
+    return {"mode":mode,"swatches":sw,"tone":[x/.35 for x in sums],
+            "chroma":sum(m.chroma(c)*w for c,w in sw),"mean_l":mean}
+
+
+def candidates(themes):
+    r=m.ROOT
+    # Own repository assets only when provenance matches the active compiled
+    # theme's repository, ref and scoped source paths. Exclusive assets are
+    # scanned only for duplicate hashes, never offered as shared choices.
+    for name,t in sorted(themes.items()):
+        if not policy.repository_wallpapers_are_authoritative(t):
+            continue
+        d=r/"upstream"/name
+        doc=load(d/"manifest.json")
+        src=t.get("source") or {}
+        ref=str(src.get("commit") or src.get("branch") or "main")
+        if (str(doc.get("repository") or "").rstrip("/")!=str(src.get("repository") or "").rstrip("/")
+                or str(doc.get("ref") or "")!=ref):
+            continue
+        exclusive=bool(policy._exclusive_wallpaper_owner(name,t))
+        for it in doc.get("files",[]):
+            if not isinstance(it,dict):continue
+            f=it.get("file");source=it.get("source")
+            if not isinstance(f,str) or Path(f).name!=f or not source or not policy.wallpaper_path_allowed(t,source):continue
+            yield d/f, name, exclusive, None
+    for it in load(Path.home()/".config/theme/curated-artwork.json").get("assets",[]):
+        f=it.get("file")
+        if isinstance(f,str) and Path(f).name==f and it.get("sha256"):
+            yield r/"artistic"/f, "", False,it["sha256"]
+    for it in load(r/"manifest.json").get("assets",{}).values():
+        f=it.get("file")
+        if (isinstance(f,str) and len(Path(f).parts)==2 and Path(f).parts[0]=="assets"
+                and it.get("ai_checked") is True and str(it.get("created_at","9999"))<"2022-01-01"):
+            yield r/f,"",False,None
+
+
+def inventory():
+    themes={p.stem:load(p) for p in sorted(policy.THEME_CACHE.glob("*.json"))}
+    entries=list(candidates(themes))
+    records=[]
+    for path,owner,exclusive,expected in entries:
+        try:
+            st=path.stat()
+            stamp=[st.st_size,st.st_mtime_ns,str(path.resolve())]
+        except OSError:
+            stamp=None
+        records.append([str(path),owner,exclusive,expected,stamp])
+    # Content identity, not the compiler's output mtime. An unchanged sync
+    # does not rescore themes or decode any wallpaper.
+    value={"version":m.VERSION,"exclusive_policy":policy.EXCLUSIVE_POLICY_TOKEN,"themes":themes,"assets":records}
+    token=hashlib.sha256(json.dumps(value,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    return themes,entries,token
+
+
+def rebuild(index_path,cache_path,ensure=False):
+    themes,entries,token=inventory()
+    prior=load(index_path)
+    if ensure and prior.get("version")==m.VERSION and prior.get("exclusive_policy")==policy.EXCLUSIVE_POLICY_TOKEN and prior.get("input_token")==token:
+        print("Wallpaper matches are up to date.")
+        return
+    old=load(cache_path)
+    if old.get("version")!=m.VERSION:old={}
+    previous=old.get("files",{})
+    profiles={};files={};reserved=set();skipped=Counter();owners={}
+    t0=time.monotonic()
+    for path,owner,exclusive,expected in entries:
+        try:
+            if path.suffix.lower() not in m.SUFFIXES or path.resolve()!=path or not path.is_file():
+                skipped["missing/unsafe"]+=1;continue
+            key=m.path_key(path);st=path.stat();stamp=[st.st_size,st.st_mtime_ns]
+            if st.st_size>MAX_BYTES:skipped["byte budget"]+=1;continue
+            rec=previous.get(key,{})
+            if rec.get("stamp")!=stamp:
+                digest=hashlib.sha256(path.read_bytes()).hexdigest()
+                rec={"stamp":stamp,"sha":digest,"visual":profile(path)}
+            if expected and rec["sha"]!=expected:
+                skipped["integrity"]+=1;continue
+            if path.stat().st_mtime_ns!=stamp[1] or path.stat().st_size!=stamp[0]:
+                skipped["changed"]+=1;continue
+            profiles[key]=rec
+            if exclusive:
+                reserved.add(rec["sha"]);continue
+            files[key]={"stamp":stamp,"sha":rec["sha"]}
+            owners[key]=owner
+        except (OSError,ValueError,KeyError,TypeError,ImageError) as exc:
+            skipped[type(exc).__name__]+=1
+        if len(profiles)%100==0 and profiles:
+            print("Profiled",len(profiles),flush=True)
+    files={k:v for k,v in files.items() if v["sha"] not in reserved}
+    mapped={};counts=Counter();used=set();pair_count=0
+    for name,theme in themes.items():
+        if policy._exclusive_wallpaper_owner(name,theme):
+            counts["exclusive"]+=1;continue
+        sig=signature(theme)
+        if sig is None:counts["ineligible"]+=1;continue
+        own_sha={v["sha"] for k,v in files.items() if owners[k]==name}
+        ranked=[]
+        for k,v in files.items():
+            if owners[k]==name or v["sha"] in own_sha:continue
+            score=m.score(sig,profiles[k]["visual"])
+            if score is not None:ranked.append((score,k))
+        ranked.sort()
+        # Preserve variety without weakening acceptance. Prefer a handful of
+        # curated art choices, then fill remaining slots by absolute score.
+        chosen=[];seen=set(own_sha)
+        def add(rows,limit):
+            n=0
+            for _,k in rows:
+                if len(chosen)>=m.MAX_SHARED or n>=limit:break
+                sha=files[k]["sha"]
+                if sha in seen:continue
+                chosen.append(k);seen.add(sha);n+=1
+        add((x for x in ranked if x[1].startswith("artistic/")),4)
+        add(ranked,m.MAX_SHARED)
+        mapped[name]={"fingerprint":m.fingerprint(theme),"paths":chosen}
+        counts["matched" if chosen else "no match"]+=1;used.update(chosen);pair_count+=len(chosen)
+    # Runtime index carries only files actually referenced by accepted matches.
+    if inventory()[2]!=token:
+        raise SystemExit("Wallpaper inputs changed during indexing; retry on next maintenance.")
+    atomic(cache_path,{"version":m.VERSION,"files":profiles})
+    atomic(index_path,{"version":m.VERSION,"exclusive_policy":policy.EXCLUSIVE_POLICY_TOKEN,"input_token":token,"files":{k:files[k] for k in sorted(used)},
+                       "themes":mapped,"stats":{"profiles":len(profiles),"eligible_assets":len(files),"unique_used":len(used),"assignments":pair_count,"counts":dict(counts),"skipped":dict(skipped)}})
+    print("Built",len(profiles),"profiles in",round(time.monotonic()-t0,2),"s",flush=True)
+    if not ensure:report(index_path)
+
+
+def report(path):
+    d=load(path)
+    print(json.dumps(d.get("stats",{}),indent=2))
+    for n in ("everforest_light","omarchy-catppuccin-latte","blossom_light","venice-from-above"):
+        print(n,d.get("themes",{}).get(n,{}).get("paths",[]))
+    print("Map assignments:",[n for n,r in d.get("themes",{}).items() if "artistic/art-antique-world-map.webp" in r["paths"]])
+
+
+if __name__=="__main__":
+    from PIL import UnidentifiedImageError as ImageError
+    ap=argparse.ArgumentParser(description=__doc__)
+    mode=ap.add_mutually_exclusive_group()
+    mode.add_argument("--rebuild",action="store_true")
+    mode.add_argument("--ensure",action="store_true",help="refresh only when palette or wallpaper inputs change")
+    ap.add_argument("--index",type=Path,default=m.INDEX)
+    ap.add_argument("--profiles",type=Path,default=CACHE)
+    args=ap.parse_args()
+    if args.rebuild or args.ensure:
+        lock=Path.home()/".cache/theme/.wallpaper-match.lock"
+        lock.parent.mkdir(parents=True,exist_ok=True)
+        with lock.open("a") as handle:
+            try:
+                fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SystemExit("Another wallpaper index rebuild is running")
+            rebuild(args.index,args.profiles,ensure=args.ensure)
+    else:report(args.index)

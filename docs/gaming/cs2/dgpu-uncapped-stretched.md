@@ -88,8 +88,7 @@ NVIDIA RTX 5050 → renders frames → owns eDP-1 scanout
 ```
 
 No cross-GPU hop. NVIDIA Vulkan WSI presents frames as fast as the GPU produces them.
-`adaptive_sync off` is set on eDP-1 (prevents backlight PWM flicker), but the GPU
-submits frames without a FIFO ceiling.
+During these historical tests, `adaptive_sync off` was set on eDP-1 as a flicker workaround, and the GPU submitted frames without a FIFO ceiling. **Superseded 2026-11-27:** current internal-output policy is VRR on and tearing off; the user reported no edge artifacts after disabling tearing and re-enabling VRR. The historical uncapped FPS result is not guaranteed under the new policy; CS2 has not been re-benchmarked.
 
 ### What was definitively ruled out
 

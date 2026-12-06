@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Minimal Fuzzel Power Menu with Automatic Session Preservation
+# ==============================================================================
+set -o pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+save_session() {
+    if [ -n "${SWAYSOCK:-}" ] || [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
+        ~/.local/bin/sway-session-save --all --quiet 2>/dev/null || :
+    else
+        ~/.local/bin/i3-session-save --all 2>/dev/null || :
+    fi
+}
+
+items=$(printf "%s\n" \
+    "Lock\0icon\x1fsystem-lock-screen" \
+    "Suspend\0icon\x1fsystem-suspend" \
+    "Log Out\0icon\x1fsystem-log-out" \
+    "Reboot\0icon\x1fsystem-reboot" \
+    "Shut Down\0icon\x1fsystem-shutdown")
+
+# Initialize fallback glyphs in both branches; empty choices never match.
+shutdown='󰐥'
+reboot='󰜉'
+lock='󰌾'
+suspend='󰤄'
+logout='󰍃'
+
+if command -v foto-menu >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    chosen=$(printf "%b\n" "$items" | foto-menu --icons \
+        --dmenu --only-match \
+        --prompt "Power ❯ " \
+        --lines 5 \
+        --minimal-lines \
+        --override=main.image-size-ratio=0 \
+        --no-exit-on-keyboard-focus-loss \
+        --override='key-bindings.execute=Return KP_Enter' \
+        --override=key-bindings.execute-or-next=none \
+        --override=key-bindings.execute-input=none \
+        --override=key-bindings.next-with-wrap=Tab \
+        --no-mouse) || exit 0
+else
+    # Fallback to rofi if not on Wayland
+    chosen=$(printf "%s\n%s\n%s\n%s\n%s" "$lock" "$suspend" "$logout" "$reboot" "$shutdown" | rofi \
+        -dmenu -i -theme ~/.config/rofi/powermenu.rasi -selected-row 0 \
+        -no-custom -kb-accept-entry 'Return,KP_Enter' \
+        -kb-accept-custom '' -kb-accept-custom-alt '' -kb-accept-alt '' \
+        -me-accept-entry '' -me-accept-custom '') || exit 0
+fi
+
+# Cancellation, launcher failure or empty result must never run an action.
+[ -n "$chosen" ] || exit 0
+case "$chosen" in
+    "Lock"|"$lock")
+        sleep 0.1 && swaylock -f -c 000000
+        ;;
+    "Suspend"|"$suspend")
+        systemctl suspend
+        ;;
+    "Log Out"|"$logout")
+        save_session
+        if [ -n "${SWAYSOCK:-}" ] || [ "${XDG_SESSION_TYPE:-}" = "wayland" ]; then
+            swaymsg exit
+        else
+            i3-msg exit
+        fi
+        ;;
+    "Reboot"|"$reboot")
+        save_session
+        systemctl reboot
+        ;;
+    "Shut Down"|"$shutdown")
+        save_session
+        systemctl poweroff
+        ;;
+esac

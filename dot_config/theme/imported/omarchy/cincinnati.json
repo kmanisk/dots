@@ -195,7 +195,7 @@
       "warning": "#c9b77e"
     }
   },
-  "display_name": "Cincinnati",
+  "display_name": "Cincinnati for",
   "name": "cincinnati",
   "palette": {
     "accent": "#3a82db",
@@ -244,10 +244,9 @@
     "author": "jkwuc89",
     "branch": "main",
     "commit": "d89506161928cac5047f2102abe978cb55a5fc33",
-    "imported_at": "2026-11-01T01:59:22.494464",
+    "imported_at": "2026-11-02T23:17:24.124022",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/jkwuc89/omarchy-cincinnati-theme"
   },
   "type": "dark"

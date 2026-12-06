@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+import sys
+import speedtest
+
+# Support --mbps / --bits as explicit flags
+bits_mode = False
+if "--mbps" in sys.argv:
+    sys.argv.remove("--mbps")
+    bits_mode = True
+if "--bits" in sys.argv:
+    sys.argv.remove("--bits")
+    bits_mode = True
+
+orig_parse_args = speedtest.parse_args
+
+
+def custom_parse_args():
+    args = orig_parse_args()
+    if bits_mode:
+        args.units = ("bit", 1)
+    elif getattr(args, "units", None) == ("byte", 8) or "--bytes" in sys.argv:
+        args.units = ("B", 8)
+    return args
+
+
+speedtest.parse_args = custom_parse_args
+
+if __name__ == "__main__":
+    sys.exit(speedtest.main())

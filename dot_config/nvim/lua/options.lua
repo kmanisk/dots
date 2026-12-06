@@ -101,3 +101,6 @@ vim.opt.linespace = 10
 
 -- Statusline highlights (theme-aware, refreshed on theme change)
 require("configs.statusline").setup()
+
+-- File navigation: include curly braces in isfname so ${VAR} paths are treated as file tokens
+vim.opt.isfname:append({ "{", "}" })

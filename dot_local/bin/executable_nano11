@@ -26,7 +26,7 @@ QEMU_LOG="$HOME/.local/state/nano11/qemu.log"
 LG_TITLE="Nano11"
 LG_APP_ID="nano11-looking-glass"
 LG_CLIENT="$HOME/.local/bin/looking-glass-client-idd"
-LG_WORKSPACE="10"
+LG_WORKSPACE="5"  # Shared Windows workspace; old dedicated workspace 10 is no longer the default.
 INTEL_PF="0000:00:02.0"
 INTEL_VF="0000:00:02.1"
 
@@ -215,11 +215,14 @@ run_instance() {
         -machine "type=q35,smm=on,graphics=off,vmport=off,dump-guest-core=off,hpet=off,accel=kvm"
         -enable-kvm -global "kvm-pit.lost_tick_policy=discard"
         -cpu "host,kvm=on,l3-cache=on,+hypervisor,migratable=no,-vmx,+invtsc,hv_passthrough"
-        -smp "12,sockets=1,dies=1,cores=6,threads=2" -m 4G
+        -smp "12,sockets=1,dies=1,cores=6,threads=2" -m 5G
         -pidfile "$QEMU_PIDFILE"
         -monitor "unix:$QEMU_MONITOR,server=on,wait=off,nodelay=on"
         -serial none
-        -device "qemu-xhci,id=xhci,p2=7,p3=7" -device usb-tablet
+        # Looking Glass requires relative pointer input; the absolute QEMU
+        # USB tablet conflicts with PS/2/LGMP cursor capture and alignment.
+        # Keep the xHCI controller but omit usb-tablet on future boots.
+        -device "qemu-xhci,id=xhci,p2=7,p3=7"
         -netdev "$net"
         -device "virtio-net-pci,id=net0,netdev=hostnet0,romfile=,mac=$(cat "$STORAGE/windows.mac")"
         -drive "file=$DISK,id=data3,format=qcow2,cache=none,aio=native,discard=unmap,detect-zeroes=on,if=none"
@@ -270,6 +273,84 @@ s.close()
 PYHMP
 }
 
+# Deliberate emergency power loss, distinct from the normal ACPI shutdown.
+# Serializing with the VM lock and rechecking the exact disk-bearing PID
+# avoids killing a different process or a restarted VM.
+send_monitor_quit() {
+    python3 - "$QEMU_MONITOR" <<'PYQUIT'
+import socket
+import sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+    sock.settimeout(3)
+    sock.connect(sys.argv[1])
+    try:
+        sock.recv(4096)
+    except socket.timeout:
+        pass
+    sock.sendall(b"quit\n")
+PYQUIT
+}
+
+force_stop_vm_locked() {
+    local pid current
+    if ! running; then
+        echo "nano11: already stopped"
+        return 0
+    fi
+    pid="$(vm_pid)" || return 1
+    echo "nano11: emergency poweroff of verified QEMU PID $pid"
+    send_monitor_quit || echo "nano11: QEMU monitor quit failed; checking verified PID" >&2
+    for _ in $(seq 1 40); do
+        if ! running; then
+            echo "nano11: QEMU exited after monitor quit"
+            return 0
+        fi
+        sleep 0.25
+    done
+    current="$(vm_pid)" || return 1
+    if [ "$current" != "$pid" ]; then
+        echo "nano11: QEMU PID changed; refusing signal" >&2
+        return 1
+    fi
+    echo "nano11: QEMU still running; sending SIGTERM to verified PID $pid" >&2
+    kill -TERM "$pid" || return 1
+    for _ in $(seq 1 40); do
+        if ! running; then
+            echo "nano11: QEMU exited after SIGTERM"
+            return 0
+        fi
+        sleep 0.25
+    done
+    echo "nano11: QEMU did not exit; inspect before further action" >&2
+    return 1
+}
+
+force_stop_vm() {
+    local mode="${1:-}" answer
+    if [ "$#" -gt 1 ] || { [ -n "$mode" ] && [ "$mode" != "--now" ]; }; then
+        echo "nano11: usage: force-stop [--now]" >&2
+        return 2
+    fi
+    if ! running; then
+        echo "nano11: already stopped"
+        return 0
+    fi
+    if [ "$mode" != "--now" ]; then
+        if [ ! -r /dev/tty ]; then
+            echo "nano11: force-stop requires interactive confirmation or explicit --now" >&2
+            return 2
+        fi
+        printf '%s\n' 'WARNING: FORCE STOP cuts guest power. Unsaved work and NTFS data may be lost.' >/dev/tty
+        printf '%s' 'Type FORCE POWER OFF to proceed: ' >/dev/tty
+        IFS= read -r answer </dev/tty || return 1
+        if [ "$answer" != 'FORCE POWER OFF' ]; then
+            echo "nano11: force-stop cancelled"
+            return 1
+        fi
+    fi
+    flock -x -o "$VM_LOCK" "$0" __force_stop_locked
+}
+
 stop_vm_locked() {
     if ! running; then
         echo "nano11: already stopped"
@@ -282,14 +363,27 @@ stop_vm_locked() {
         echo "nano11: ACPI monitor unavailable; refusing force stop" >&2
         return 1
     }
-    for _ in $(seq 1 120); do
+    # Windows may need longer than two minutes to close guest services. Keep
+    # waiting for a graceful exit rather than abandoning a delayed restart.
+    echo "nano11: ACPI shutdown requested; waiting for a clean guest exit (no forced poweroff)"
+    local elapsed
+    for elapsed in $(seq 1 180); do
         if ! running; then
             stop_tpm
             echo "nano11: clean Windows ACPI shutdown complete"
             return 0
         fi
+        if (( elapsed % 30 == 0 )); then
+            echo "nano11: Windows shutdown pending (${elapsed}s); VM remains running" >&2
+        fi
         sleep 1
     done
+    # Close a boundary race if the guest exits just after the final sample.
+    if ! running; then
+        stop_tpm
+        echo "nano11: delayed Windows ACPI shutdown complete"
+        return 0
+    fi
     echo "nano11: guest did not shut down; leaving VM running rather than risking disk corruption" >&2
     return 1
 }
@@ -393,11 +487,16 @@ open_glass() {
             "win:appId=$LG_APP_ID" \
             win:fullScreen=yes \
             win:setGuestRes=no \
+            win:alerts=yes \
             win:fpsMin=-1 \
             win:showFPS=no \
             input:escapeKey=KEY_RIGHTCTRL \
             input:captureOnStart=yes \
             input:captureOnFocus=yes \
+            input:grabKeyboard=yes \
+            input:ignoreWindowsKeys=no \
+            input:autoCapture=no \
+            input:releaseKeysOnFocusLoss=yes \
             input:rawMouse=no \
             spice:enable=yes \
             "spice:host=$SPICE_SOCKET" \
@@ -626,9 +725,11 @@ case "${1:-launch}" in
     __start_locked) start_vm_locked ;;
     __run_instance) run_instance ;;
     __stop_locked)  stop_vm_locked ;;
+    __force_stop_locked) force_stop_vm_locked ;;
     launch)  launch_vm ;;
     start)   start_vm ;;
     stop)    stop_vm ;;
+    force-stop) shift; force_stop_vm "$@" ;;
     restart) stop_vm; start_vm ;;
     status)  status_vm ;;
     logs)    exec tail -n 50 -F "$QEMU_LOG" ;;
@@ -638,7 +739,7 @@ case "${1:-launch}" in
     rdp)       start_vm; open_rdp ;;
     open)    open_recovery ;;
     *)
-        echo "usage: nano11 {launch|start|stop|restart|status|logs|glass|workspace|here|rdp|open}" >&2
+        echo "usage: nano11 {launch|start|stop|force-stop [--now]|restart|status|logs|glass|workspace|here|rdp|open}" >&2
         exit 2
         ;;
 esac

@@ -3,11 +3,11 @@
 @define-color view_bg_color {{black}};
 @define-color view_fg_color {{white}};
 @define-color headerbar_bg_color {{one_bg}};
-@define-color headerbar_fg_color {{white}};
+@define-color headerbar_fg_color {{surface_fg}};
 @define-color card_bg_color {{one_bg}};
-@define-color card_fg_color {{white}};
+@define-color card_fg_color {{surface_fg}};
 @define-color popover_bg_color {{one_bg}};
-@define-color popover_fg_color {{white}};
+@define-color popover_fg_color {{surface_fg}};
 @define-color sidebar_bg_color {{black}};
 @define-color accent_bg_color {{accent}};
 @define-color accent_color {{accent}};
@@ -19,7 +19,7 @@
 @define-color theme_base_color {{black}};
 @define-color theme_text_color {{white}};
 @define-color theme_selected_bg_color {{one_bg2}};
-@define-color theme_selected_fg_color {{white}};
+@define-color theme_selected_fg_color {{surface_selection_fg}};
 @define-color borders {{one_bg}};
 @define-color content_view_bg {{black}};
 @define-color text_view_bg {{black}};
@@ -38,14 +38,14 @@ window.thunar .sidebar .view {
 .thunar .sidebar treeview:hover,
 .thunar .sidebar .view:hover {
   background-color: {{one_bg}};
-  color: {{white}};
+  color: {{surface_fg}};
   border-radius: 4px;
 }
 
 .thunar .sidebar treeview:selected,
 .thunar .sidebar .view:selected {
   background-color: {{one_bg2}};
-  color: {{white}};
+  color: {{surface_selection_fg}};
   border-radius: 4px;
 }
 
@@ -70,7 +70,7 @@ window.thunar treeview:hover {
 window.thunar view:selected,
 window.thunar treeview:selected {
   background-color: {{one_bg2}};
-  color: {{white}};
+  color: {{surface_selection_fg}};
   border-radius: 4px;
 }
 
@@ -80,7 +80,7 @@ window.thunar .location-bar button,
 .thunar button.location-button,
 window.thunar button.location-button {
   background-color: {{one_bg}};
-  color: {{white}};
+  color: {{surface_fg}};
   border: 1px solid {{one_bg2}};
   border-radius: 4px;
   padding: 2px 6px;
@@ -92,7 +92,7 @@ window.thunar .location-bar button:hover,
 .thunar button.location-button:hover,
 window.thunar button.location-button:hover {
   background-color: {{one_bg2}};
-  color: {{white}};
+  color: {{surface_selection_fg}};
 }
 
 .thunar .location-bar button:checked,
@@ -104,7 +104,7 @@ window.thunar .location-bar button:active,
 .thunar button.location-button:active,
 window.thunar button.location-button:active {
   background-color: {{one_bg2}};
-  color: {{white}};
+  color: {{surface_selection_fg}};
   border-color: {{accent}};
 }
 

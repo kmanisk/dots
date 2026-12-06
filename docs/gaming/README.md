@@ -21,12 +21,11 @@ This directory contains battle-tested configurations, root-cause analyses, bench
 ---
 
 ### 2. [Elden Ring](./elden-ring/README.md)
-- **Status:** **Working** (Proton CachyOS-SLR / DX12 VKD3D + LSFG-VK 3x)
-- **Performance:** Smooth 120+ FPS via LSFG-VK 3x (`LSFGVK_PROFILE="Elden Ring"`) and `gamescope --mangoapp -W 1920 -H 1200 -w 1920 -h 1200 -f -r 165`
-- **Mods & Runtimes:** Mod Engine 2, EldenModLoader (`dinput8.dll`), CameraFix (`CameraFix.dll`), Item and Enemy Randomizer GUI (.NET 8.0 Desktop Runtime in prefix `2703476723`)
-- **Key Fixes:** Blackwell VKD3D memory flags (`no_upload_hvv,force_host_cached`), `PROTON_ENABLE_NVAPI=0`, save prefix preservation
+- **Status:** **Uninstalled (Base Game Removed 2026-11-30; Saves, Randomizer, ModEngine2 & Configs Preserved)**
+- **Last Verified Live Stack (2026-11-24):** Proton CachyOS-SLR (VKD3D DX12) + LSFG-VK 2x (`multiplier=2`, `flow_scale=1.0`, `pacing_mode="vsync"`, patched 70.0 FPS base -> 140 FPS on 165Hz eDP-1, native 1920x1200 16:10 bypass, direct scanout, MangoHud enabled by default)
+- **Randomizer & Mods Preserved:** Mod Engine 2.1.0.0 (`config_randomizer_stack.toml`), Item & Enemy Randomizer v0.12.2 (active seed `1079521189`), Fog Gate Randomizer (`fog/`), `RandomizerCrashFix.dll`, `DelayedModLoader.dll` -> `CameraFix.dll` + `PauseTheGame.dll`, `MapForGoblins.dll` v2.1.6, `ertransmogrify.dll` v2.4.14, `better_hud` v1.3, `detailed_desc` v1.3.4, prefix `2703476723` (.NET 8.0), and archived saves under `saved_games/EldenRing/` and `~/.local/share/EldenRing_Save_Backup/`
 - **Documentation:**
-  - [Status & Experience Log](./elden-ring/README.md)
+  - [Status, Randomizer State & Experience Log](./elden-ring/README.md)
   - [Wayland & X11 Issue-by-Issue Fix Log](./elden-ring/wayland-troubleshooting-and-fixes.md)
 
 ---
@@ -66,7 +65,7 @@ This directory contains battle-tested configurations, root-cause analyses, bench
    - Notification OSDs (volume, brightness) are completely suppressed on Workspace 4 to prevent FPS drops.
    - Clean session teardown via `killgame` (`Caps + R` / hotkey), terminating all game processes without opening accidental menus.
 3. **Low-Latency Display & Tearing:**
-   - Sway configured with `allow_tearing yes` to minimize frame presentation latency.
+   - Sway internal outputs use `adaptive_sync on` and `allow_tearing no` (2026-11-27), following the user-verified desktop edge-artifact workaround. Window-level tearing exceptions do not override this output policy.
    - Fractional scale bypass via nested Gamescope sessions (`gamescope -W 1920 -H 1200 -w 1920 -h 1200 -f -r 165`).
 4. **Competitive Audio Routing:**
    - WirePlumber hook `gaming-audio-route.lua` automatically routes competitive games to `sink.peace_gaming` (Peace PUBG EQ + LoudMax limiter), bypassing Dolby processing for unaltered 3D audio cues.
@@ -74,9 +73,9 @@ This directory contains battle-tested configurations, root-cause analyses, bench
    - Global config at `~/.config/MangoHud/MangoHud.conf` is managed by chezmoi (minimal horizontal SteamOS-style HUD based on the Elden Ring per-game config; `pci_dev=0000:01:00.0`; starts hidden — `Alt+3` toggles while the app window is focused; logging disabled).
    - In-game keys (60% keyboard — no physical F-row): `Alt+3` HUD on/off | `Alt+4` font-size presets (hidden 15 / 20 / 30) | `Alt+5` HUD position | `Alt+6` reset FPS metrics | `Alt+7` frame-cap toggle (no cap defined — no-op) | `Alt+8` reload config. MangoHud debounces hotkeys ~0.4 s — press once, pause, press again; rapid taps count once.
    - `Alt+5` advances one of MangoHud's 8 position anchors per press. This HUD is a single full-width row, so the left/center/right anchors of a row render in the same spot — the visible change is the row: top → middle → bottom (then wraps back to top).
-   - `Alt+m` runs the `hudtest` preview (spinning Vulkan cube on the RTX 5050 via `prime-run`); it always forces the HUD visible (`no_display=0`), so the overlay can be inspected without launching a game.
+   - `Alt+m` toggles the owned `hudtest` preview (spinning Vulkan cube via `prime-run`); it always forces the HUD visible (`no_display=0`). The Fish function delegates to the same launcher with `--no-toggle`, supports config paths/names and `--igpu` (default GPU selection without PRIME offload; not proof of iGPU rendering). A private runtime lock and Linux pidfd prevent the shortcut from killing unrelated Vulkan cubes. Isolated process tests and live help passed on 2026-12-02; no graphical launch tested.
    - Elden Ring's variant (with LSFG status text) lives in the game directory and loads via `MANGOHUD_CONFIGFILE`; retired per-game overrides are archived under `~/.config/MangoHud/archive/`.
 6. **Proton Prefix Dependency Management:**
    - [Proton Prefix Dependency Guide (.NET, VC++, & Runtimes)](./proton-prefix-dependency-management.md) — Reference for `protontricks`, `winetricks`, and prefix container setups.
 7. **Steam Launch Options & Runtime Portability:**
-   - [Steam Portable Launch Options & Architecture](./steam.md) — Standard `sh -c 'exec "$HOME/.local/bin/<script>" "$@"' -- %command%` pattern to resolve `$HOME` dynamically, avoiding Steam container `$PATH` stripping and eliminating hardcoded paths.
+   - [Steam Portable Launch Options & Architecture](steam/steam.md) — Standard `sh -c 'exec "$HOME/.local/bin/<script>" "$@"' -- %command%` pattern to resolve `$HOME` dynamically, avoiding Steam container `$PATH` stripping and eliminating hardcoded paths.

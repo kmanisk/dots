@@ -77,8 +77,10 @@ reload_path="raw swaymsg reload"
 if [ "$validate_sway" -eq 1 ]; then
     if command -v sway-check >/dev/null 2>&1; then
         sway-check
-    elif [ -x "$repo/dot_local/bin/executable_sway-check" ]; then
-        "$repo/dot_local/bin/executable_sway-check"
+    elif [ -f "$repo/dot_config/scripts/desktop/executable_sway-check" ]; then
+        bash "$repo/dot_config/scripts/desktop/executable_sway-check"
+    elif [ -f "$repo/dot_local/bin/executable_sway-check" ]; then
+        bash "$repo/dot_local/bin/executable_sway-check"
     else
         sway -C -c "${SWAY_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/sway/config}"
     fi

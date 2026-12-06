@@ -1,3 +1,3 @@
-function agy --wraps='command agy --dangerously-skip-permissions' --description 'Run agy with auto-proceed permissions as user'
-    command agy --dangerously-skip-permissions $argv
+function agy --wraps agy --description 'Launch the canonical AGY wrapper'
+    command agy $argv
 end

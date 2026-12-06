@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Offline system-wide emoji selector; copies only the selected Unicode sequence.
+set -euo pipefail
+case "$#" in
+    0) ;;
+    1) case "$1" in -h|--help) printf '%s\n' 'Usage: emoji-picker (search, select, copy; then paste)'; exit 0;; *) exit 2;; esac ;;
+    *) exit 2 ;;
+esac
+catalog="$HOME/.config/emoji-picker/catalog.tsv"
+foto="$HOME/.local/libexec/foto-theme/foto"
+[[ -s "$catalog" ]] || { printf '%s\n' 'Emoji catalog unavailable' >&2; exit 1; }
+if [[ -x "$foto" && -n "${WAYLAND_DISPLAY:-}" ]]; then
+    if selected=$("$foto" --desktop --dmenu --only-match --no-icons --with-nth 1 --accept-nth 2 --match-nth 3 --prompt 'Emoji > ' --width 540 --lines 12 < "$catalog"); then
+        emoji="$selected"
+    else
+        rc=$?
+        case "$rc" in 1|130) exit 0;; *) exit "$rc";; esac
+    fi
+else
+    if selected=$(/usr/bin/fuzzel --dmenu --only-match --prompt 'Emoji > ' --width 60 --lines 12 < "$catalog"); then
+        IFS=$'\t' read -r display emoji keywords <<< "$selected"
+    else
+        rc=$?
+        case "$rc" in 1|130) exit 0;; *) exit "$rc";; esac
+    fi
+fi
+# Do not write unexpected custom text or multi-line output to the clipboard.
+[[ -n "$emoji" && "$emoji" != *$'\n'* && "$emoji" != *$'\t'* ]] || exit 1
+awk -F '\t' -v selected="$emoji" '$2 == selected { found=1; exit } END {exit !found}' "$catalog" || exit 1
+printf '%s' "$emoji" | wl-copy --type 'text/plain;charset=utf-8'

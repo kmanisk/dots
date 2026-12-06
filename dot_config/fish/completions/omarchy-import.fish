@@ -1,0 +1,12 @@
+# Omarchy importer options; no network requests during completion.
+complete -c omarchy-import -l browse -d "Open interactive theme browser"
+complete -c omarchy-import -l refresh -d "Refresh official catalog before browsing"
+complete -c omarchy-import -l apply -d "Activate the imported theme"
+complete -c omarchy-import -l dry-run -d "Validate without importing"
+complete -c omarchy-import -l info -d "Inspect a repository"
+complete -c omarchy-import -l update -r -d "Update a repository"
+complete -c omarchy-import -l remove -x -a '(theme-ls --provider omarchy)' -d "Remove an imported theme"
+complete -c omarchy-import -l status -d "Check catalog status"
+complete -c omarchy-import -l catalog -d "Reconcile the full official catalog"
+complete -c omarchy-import -l limit -r -d "Limit catalog operation"
+complete -c omarchy-import -s h -l help -d "Show usage"

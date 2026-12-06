@@ -24,7 +24,7 @@ inactive ananicy, and the Gamescope branch. They also checked quoted arguments,
 game exit status, prior Quiet profile restoration, direct-MUX environment, and
 `ENABLE_VKBASALT=0`. `bash -n` and ShellCheck passed. No game was launched and no
 FPS, latency, or frame-pacing improvement is claimed. Existing Steam options for
-other games remain unchanged. See [audit and rollback](../../system/workstation-audit-2026-10-23.md).
+other games remain unchanged. See [audit and rollback](../../archive/audits/workstation-audit-2026-10-23.md).
 
 **Result:** 1600x1200 4:3 stretched fullscreen, clean and sharp on the
 1920x1200@165Hz panel. Test A passed on first run — see the 2026-10-17

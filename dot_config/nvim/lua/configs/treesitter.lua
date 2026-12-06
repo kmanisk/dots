@@ -47,8 +47,8 @@ local parsers = {
 -- (nvim-ts-autotag) actually see the JSX nodes.
 vim.treesitter.language.register("tsx", "javascriptreact")
 
--- Ensure desired parsers are installed asynchronously
-ts.install(parsers)
+-- Provisioning is explicit, not triggered by opening a file.
+vim.g.ide_parser_languages = parsers
 
 -- Auto-start Treesitter highlighting for buffers
 vim.api.nvim_create_autocmd("FileType", {
@@ -69,8 +69,8 @@ vim.api.nvim_create_autocmd("FileType", {
             vim.bo[args.buf].smartindent = false
             return
         end
-        pcall(function()
+        if vim.treesitter.highlighter.active[args.buf] then
             vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
-        end)
+        end
     end,
 })

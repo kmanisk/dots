@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Persist NVIDIA Waydroid's Sway subsurface safety setting after GPU-mode updates."""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+CFG = Path("/var/lib/waydroid/waydroid.cfg")
+BASE = Path("/var/lib/waydroid/waydroid_base.prop")
+KEY = b"persist.waydroid.use_subsurface"
+PROP = b"persist.waydroid.use_subsurface=false"
+PATTERN = re.compile(rb"(?m)^([ \t]*persist\.waydroid\.use_subsurface[ \t]*=[ \t]*)(true|false)([ \t]*)$")
+check_only = sys.argv[1:] == ["--check"]
+if sys.argv[1:] and not check_only:
+    sys.exit("Usage: waydroid-subsurface-ensure [--check]")
+cfg = CFG.read_bytes()
+matches = list(PATTERN.finditer(cfg))
+if len(matches) != 1:
+    sys.exit("Expected exactly one persist.waydroid.use_subsurface property")
+base_correct = PROP in BASE.read_bytes().splitlines() if BASE.is_file() else False
+cfg_correct = matches[0].group(2) == b"false"
+
+if cfg_correct and base_correct:
+    print("PASS: direct subsurfaces disabled in configuration and generated Android properties")
+    sys.exit(0)
+if check_only:
+    sys.exit("Subsurface safety property is not consistently disabled; repair requires stopped Waydroid")
+if os.geteuid() != 0:
+    sys.exit("Requires root; use pkexec /usr/bin/python3 waydroid-subsurface-ensure")
+
+status = subprocess.run(["/usr/bin/waydroid", "status"], capture_output=True, text=True)
+if "Session:\tSTOPPED" not in status.stdout:
+    sys.exit("Refusing to change graphics config while Android session is running")
+lxc = subprocess.run(["/usr/bin/lxc-info", "-P", "/var/lib/waydroid/lxc",
+                      "-n", "waydroid", "-sH"], capture_output=True, text=True)
+if lxc.returncode != 0 or lxc.stdout.strip() != "STOPPED":
+    sys.exit("Refusing graphics change: LXC container not stopped")
+
+backup = None
+if not cfg_correct:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup = CFG.parent / ("waydroid.cfg.before-sway-subsurface-" + stamp)
+    shutil.copy2(CFG, backup)
+    edited = cfg[:matches[0].start(2)] + b"false" + cfg[matches[0].end(2):]
+    with tempfile.NamedTemporaryFile(dir=CFG.parent, prefix=".waydroid-subsurface-",
+                                     delete=False) as temp:
+        temp.write(edited)
+        temp.flush()
+        os.fsync(temp.fileno())
+        temp_path = Path(temp.name)
+    try:
+        shutil.copymode(CFG, temp_path)
+        os.replace(temp_path, CFG)
+    finally:
+        temp_path.unlink(missing_ok=True)
+    print("Protected original config:", backup, flush=True)
+
+print("Regenerating offline Waydroid properties (no image update)", flush=True)
+res = subprocess.run(["/usr/bin/waydroid", "upgrade", "-o"])
+if res.returncode != 0:
+    if backup is not None:
+        shutil.copy2(backup, CFG)
+        subprocess.run(["/usr/bin/waydroid", "upgrade", "-o"], check=False)
+    sys.exit("Offline regeneration failed; configuration reverted if it was modified")
+if not CFG.is_file() or PROP not in BASE.read_bytes().splitlines() or not PATTERN.search(CFG.read_bytes()):
+    sys.exit("Generated property verification failed after offline upgrade")
+if PATTERN.search(CFG.read_bytes()).group(2) != b"false":
+    sys.exit("Config unexpectedly changed after offline upgrade")
+print("PASS: use_subsurface=false persisted and generated", flush=True)

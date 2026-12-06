@@ -1,0 +1,2 @@
+# Only a validated six-digit seed may be supplied to this root-owned helper.
+%wheel ALL=(root) NOPASSWD: /usr/local/libexec/foto-brave-theme-policy [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]

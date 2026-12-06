@@ -1,0 +1,5 @@
+complete -c oguri-wallpaper -l stop -d "Stop oguri daemon and restore static wallpaper"
+complete -c oguri-wallpaper -l status -d "Check oguri daemon status"
+complete -c oguri-wallpaper -l toggle -d "Toggle oguri animated wallpaper on or off"
+complete -c oguri-wallpaper -l help -d "Show help"
+complete -c oguri-wallpaper -a "(__fish_complete_suffix .gif .png .jpg .jpeg .webp)"

@@ -1,0 +1,43 @@
+{
+  "fetchit": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/fetchit",
+    "stack": "go",
+    "check": ["go test ./...", "git diff --check"]
+  },
+  "launcher-runner-bridge": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/launcher-runner-bridge",
+    "stack": "python",
+    "check": ["python -m py_compile bridge.py"]
+  },
+  "rogtui": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/rogtui",
+    "stack": "rust/ratatui",
+    "check": ["cargo fmt --check", "cargo check --all-targets", "cargo test", "git diff --check"]
+  },
+  "sentinel": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/sentinel",
+    "stack": "typescript/react/fastify/postgresql",
+    "check": ["npm run build --prefix client", "npm run build --prefix server"]
+  },
+  "tele": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/tele",
+    "stack": "go/worktree-hub",
+    "worktrees": ["tele-sixel", "tele-layout-fix", "tele-sixel-stable", "tele-video-streaming"],
+    "check": ["mise run check", "git diff --check"]
+  },
+  "turbo": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/TurboC-WebLab",
+    "stack": "static-js/js-dos",
+    "check": ["git diff --check"]
+  },
+  "watchparty": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/watchparty",
+    "stack": "typescript-monorepo",
+    "check": ["npm run typecheck", "npm run lint", "npm test", "npm run build", "git diff --check"]
+  },
+  "ytui": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/ytui",
+    "stack": "rust/ratatui/gtk4",
+    "check": ["cargo fmt --check", "cargo check --workspace", "cargo test --workspace", "git diff --check"]
+  }
+}

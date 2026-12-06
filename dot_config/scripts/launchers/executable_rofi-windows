@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# One native Windows control menu: Nano11 only. No resident processes.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+THEME="$HOME/.config/rofi/windows-menu.rasi"
+SELF="$HOME/.local/bin/rofi-windows"
+LOG="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/windows-menu.log"
+row() { printf '%s\0icon\x1f%s\n' "$1" "$2"; }
+render_menu() {
+    [ -z "${ROFI_RETV+x}" ] || printf '\0prompt\x1fWindows\n'
+    row "Open Windows" "windows"
+    row "Show Windows FPS / UPS" "view-statistics"
+    row "Stop Windows" "system-shutdown"
+    row "Restart Windows" "view-refresh"
+    row "Force Stop Windows" "dialog-warning"
+}
+detach() { nohup bash -lc "$1" >>"$LOG" 2>&1 </dev/null & }
+message() { notify-send -a Windows "$1" "$2" 2>/dev/null || true; }
+dispatch() {
+    case "${1:-}" in
+        "Open Windows") detach 'exec nano11 launch' ;;
+        "Show Windows FPS / UPS")
+            message "Windows FPS / UPS" "Use Right Ctrl + D in Looking Glass to toggle the counter."
+            ;;
+        "Stop Windows")
+            detach 'nano11 stop && notify-send -a Windows "Windows stopped" "Guest resources released."'
+            ;;
+        "Restart Windows")
+            detach 'nano11 stop && nano11 launch'
+            ;;
+        "Force Stop Windows")
+            if nano11 status 2>/dev/null | grep -q 'nano11: native QEMU running'; then
+                # Explicit user-selected emergency action, disk/PID guarded by Nano11.
+                detach 'nano11 force-stop --now && notify-send -a Windows "Windows force-stopped" "Guest power was cut."'
+            else
+                message "Windows already stopped" "No Windows QEMU process to terminate."
+            fi
+            ;;
+    esac
+}
+if [ -z "${ROFI_RETV+x}" ]; then
+    if [ "${1:-}" = open ]; then
+        dispatch "Open Windows"
+        exit $?
+    fi
+    chosen="$(render_menu | foto-menu --icons --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "Windows ❯ " --width 38 || true)"
+    [ -z "$chosen" ] || dispatch "$chosen"
+    exit 0
+fi
+if [ "${ROFI_RETV:-0}" = 0 ]; then
+    render_menu
+    exit 0
+fi
+[ "$#" -eq 0 ] || dispatch "$1"

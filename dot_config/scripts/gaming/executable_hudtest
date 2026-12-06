@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Run a single owned MangoHud preview. Sway toggles; Fish can request launch only."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+def start_time(pid):
+    return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-i", "--igpu", action="store_true", help="Use default GPU selection, without PRIME offload")
+    parser.add_argument("--no-toggle", action="store_true", help="Refuse a second preview instead of stopping the existing one")
+    parser.add_argument("config", nargs="?", help="MangoHud config path or name")
+    args, extra = parser.parse_known_args()
+    env = dict(os.environ, MANGOHUD_CONFIG="read_cfg,no_display=0")
+    if args.config:
+        p = Path(args.config).expanduser()
+        candidates = (p, Path.home()/".config/MangoHud"/p, Path.home()/".config/MangoHud"/(str(p)+".conf"))
+        chosen = next((x for x in candidates if x.is_file()), None)
+        if chosen is None:
+            parser.error("config not found: "+args.config)
+        env["MANGOHUD_CONFIGFILE"] = str(chosen.resolve())
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    if not runtime.is_dir() or runtime.stat().st_uid != os.getuid():
+        print("hudtest: no owned runtime directory", file=sys.stderr)
+        return 1
+    state = runtime/"hudtest"
+    state.mkdir(mode=0o700, exist_ok=True)
+    if state.is_symlink() or state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o077:
+        print("hudtest: invalid state directory", file=sys.stderr)
+        return 1
+    marker = state/"preview.json"
+    with (state/"lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if args.no_toggle:
+                print("hudtest: preview already running", file=sys.stderr)
+                return 1
+            try:
+                record = json.loads(marker.read_text())
+                pid = record["pid"]
+                if not isinstance(pid, int) or pid <= 1:
+                    raise ValueError("invalid PID")
+                fd = os.pidfd_open(pid)
+                try:
+                    if start_time(pid) != record["start"] or Path(f"/proc/{pid}").stat().st_uid != os.getuid():
+                        raise ValueError("preview identity changed")
+                    signal.pidfd_send_signal(fd, signal.SIGTERM)
+                finally:
+                    os.close(fd)
+                return 0
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"hudtest: cannot verify owned preview: {exc}", file=sys.stderr)
+                return 1
+        command = ([] if args.igpu else ["prime-run"]) + ["mangohud", "vkcube"] + extra
+        try:
+            child = subprocess.Popen(command, env=env)
+        except OSError as exc:
+            print(f"hudtest: {exc}", file=sys.stderr)
+            return 1
+        try:
+            tmp = state/"preview.tmp"
+            tmp.write_text(json.dumps({"pid": child.pid, "start": start_time(child.pid)}))
+            tmp.replace(marker)
+            rc = child.wait()
+            return 0 if rc == -signal.SIGTERM else rc if rc >= 0 else 128-rc
+        except (OSError, IndexError) as exc:
+            print(f"hudtest: {exc}", file=sys.stderr)
+            return 1
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                child.wait()
+            marker.unlink(missing_ok=True)
+
+if __name__ == "__main__":
+    sys.exit(main())

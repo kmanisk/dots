@@ -3,7 +3,7 @@
 > **ARCHIVED (2026-10-02): inactive while the machine runs `AsusMuxDgpu`.**
 > The CTM pipeline only affects the panel when Intel scans out; under dGPU
 > mode NVIDIA owns eDP-1. Preserved intact for future Hybrid use — see
-> [`dgpu-mode.md`](../display/dgpu-mode.md) §4 for the archive summary and reactivation
+> [`docs/display/gpu/dgpu-mode.md`](../display/gpu/dgpu-mode.md) §4 for the archive summary and reactivation
 > path. Do not delete this file.
 
 ## Architecture Overview

@@ -1,0 +1,12 @@
+--- a/drivers/gpu/drm/xe/xe_wait_user_fence.c
++++ b/drivers/gpu/drm/xe/xe_wait_user_fence.c
+@@ -8,6 +8,9 @@
+ #include <drm/drm_device.h>
+ #include <drm/drm_file.h>
+ #include <drm/drm_utils.h>
++#if __has_include(<drm/drm_timeout.h>)
++#include <drm/drm_timeout.h>
++#endif
+ #include <uapi/drm/xe_drm.h>
+ 
+ #include "xe_device.h"

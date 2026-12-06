@@ -70,6 +70,9 @@ M.base46 = {
     theme = system_theme, -- Change to your preferred base46 theme (e.g., 'tokyonight', 'gruvbox', etc.)
     hl_add = {},
     hl_override = {
+        NvDashAscii = { fg = "grey_fg" },
+        NvDashButtons = { fg = "light_grey" },
+        NvDashFooter = { fg = "grey_fg" },
         St_Mode = { fg = "white", bg = "one_bg2", bold = true },
         st_mode = { fg = "white", bg = "one_bg2", bold = true },
         StText = { fg = "white" },
@@ -85,25 +88,28 @@ M.base46 = {
     theme_toggle = { "gruvchad", "one_light" },
 }
 
+-- Preserve the existing start page's header, actions and keys; NvChad draws it.
+-- Session restore retains startup ownership.
 M.nvdash = {
     load_on_startup = false,
     header = {
-        "                            ",
-        "     ▄▄         ▄ ▄▄▄▄▄▄▄   ",
-        "   ▄▀███▄     ▄██ █████▀    ",
-        "   ██▄▀███▄   ███           ",
-        "   ███  ▀███▄ ███           ",
-        "   ███    ▀██ ███           ",
-        "   ███      ▀ ███           ",
-        "   ▀██ █████▄▀█▀▄██████▄    ",
-        "     ▀ ▀▀▀▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀   ",
-        "                            ",
-        "     Powered By  eovim    ",
-        "                            ",
+        [[ ███╗   ██╗██╗   ██╗██╗███╗   ███╗ ]],
+        [[ ████╗  ██║██║   ██║██║████╗ ████║ ]],
+        [[ ██╔██╗ ██║██║   ██║██║██╔████╔██║ ]],
+        [[ ██║╚██╗██║╚██╗ ██╔╝██║██║╚██╔╝██║ ]],
+        [[ ██║ ╚████║ ╚████╔╝ ██║██║ ╚═╝ ██║ ]],
+        [[ ╚═╝  ╚═══╝  ╚═══╝  ╚═╝╚═╝     ╚═╝ ]],
+        "",
     },
     buttons = {
-        { txt = "  Find File", keys = "Spc f f", cmd = "Telescope find_files" },
-        { txt = "  Recent Files", keys = "Spc f o", cmd = "Telescope oldfiles" },
+        { txt = "Find file", keys = "f", cmd = "Telescope find_files", hl = "NvDashButtons" },
+        { txt = "Recent files", keys = "r", cmd = "Telescope oldfiles", hl = "NvDashButtons" },
+        { txt = "Search text", keys = "g", cmd = "Telescope live_grep", hl = "NvDashButtons" },
+        { txt = "New file", keys = "n", cmd = "enew", hl = "NvDashButtons" },
+        { txt = "Edit config", keys = "c", cmd = "edit " .. vim.fn.fnameescape(vim.fn.stdpath("config") .. "/lua/chadrc.lua"), hl = "NvDashButtons" },
+        { txt = "Quit", keys = "q", cmd = "qa", hl = "NvDashButtons" },
+        { txt = function() return vim.fn.fnamemodify(vim.fn.getcwd(), ":~") end, hl = "NvDashFooter", content = "fit", no_gap = true },
+        { txt = function() local v = vim.version(); return ("Neovim %d.%d.%d"):format(v.major,v.minor,v.patch) end, hl = "NvDashFooter", content = "fit", no_gap = true },
     },
 }
 

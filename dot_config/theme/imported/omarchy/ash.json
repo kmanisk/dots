@@ -70,7 +70,7 @@
     "BASE0C": "#767676",
     "BASE0D": "#626262",
     "BASE0E": "#8a8a8a",
-    "BASE0F": "#545454"
+    "BASE0F": "#636363"
   },
   "base_30": {
     "baby_pink": "#8a8a8a",
@@ -216,7 +216,7 @@
       "BASE0C": "#767676",
       "BASE0D": "#626262",
       "BASE0E": "#8a8a8a",
-      "BASE0F": "#545454"
+      "BASE0F": "#636363"
     }
   },
   "schema": 1,
@@ -245,10 +245,9 @@
     "author": "bjarneo",
     "branch": "main",
     "commit": "7f793a2e7bdf2dcf486c7c3253e6bceb756aa188",
-    "imported_at": "2026-11-01T01:58:50.957921",
+    "imported_at": "2026-11-02T23:22:12.230120",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/bjarneo/omarchy-ash-theme"
   },
   "type": "dark"

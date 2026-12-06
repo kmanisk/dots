@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
-source = Path("dot_local/bin/executable_bridge-dev-monitor")
+source = Path(__file__).resolve().parents[1] / "dot_config/scripts/agents/executable_bridge-dev-monitor"
 spec = importlib.util.spec_from_file_location("bridge_dev_monitor", source)
 # extensionless executable has no default Python loader
 from importlib.machinery import SourceFileLoader

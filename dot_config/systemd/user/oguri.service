@@ -1,0 +1,14 @@
+[Unit]
+Description=Oguri animated wallpaper daemon for Wayland
+Documentation=https://github.com/vilhalmer/oguri
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/oguri
+Restart=on-failure
+RestartSec=1s
+
+[Install]
+WantedBy=graphical-session.target

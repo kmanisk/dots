@@ -19,7 +19,8 @@
       "backgrounds/2-sunset-ridge.jpg",
       "backgrounds/3-blossom-dawn.jpg",
       "backgrounds/4-flower-valley.jpg",
-      "backgrounds/5-lake-twilight.jpg"
+      "backgrounds/5-lake-twilight.jpg",
+      "backgrounds/6-starlight-lake.jpg"
     ]
   },
   "authored": {
@@ -67,10 +68,10 @@
     "BASE06": "#5e3d63",
     "BASE07": "#4a2a4e",
     "BASE08": "#d7263d",
-    "BASE09": "#f0742a",
-    "BASE0A": "#e0a106",
+    "BASE09": "#eb6211",
+    "BASE0A": "#b88405",
     "BASE0B": "#2a9d5c",
-    "BASE0C": "#0f9fb0",
+    "BASE0C": "#0e97a7",
     "BASE0D": "#3b7ddd",
     "BASE0E": "#c04ccf",
     "BASE0F": "#8c5a3c"
@@ -101,7 +102,7 @@
     "purple": "#c04ccf",
     "red": "#d7263d",
     "statusline_bg": "#fbe4ee",
-    "sun": "#e0a106",
+    "sun": "#b88405",
     "teal": "#0f9fb0",
     "vibrant_green": "#2a9d5c",
     "white": "#4a2a4e",
@@ -165,7 +166,7 @@
       "purple": "#c04ccf",
       "red": "#d7263d",
       "statusline_bg": "#fbe4ee",
-      "sun": "#e0a106",
+      "sun": "#b88405",
       "teal": "#0f9fb0",
       "vibrant_green": "#2a9d5c",
       "white": "#4a2a4e",
@@ -187,7 +188,7 @@
       "darker_background": "#f5d3e3",
       "error": "#d7263d",
       "foreground": "#4a2a4e",
-      "info": "#0f9fb0",
+      "info": "#0e97a7",
       "light_foreground": "#5e3d63",
       "lighter_background": "#fffafc",
       "link": "#3b7ddd",
@@ -196,10 +197,10 @@
       "success": "#2a9d5c",
       "surface": "#fbe4ee",
       "surface_alt": "#f8c8dc",
-      "warning": "#e0a106"
+      "warning": "#b88405"
     }
   },
-  "display_name": "Bubblegum",
+  "display_name": "Bubblegum for",
   "name": "bubblegum",
   "palette": {
     "accent": "#d6336c",
@@ -213,10 +214,10 @@
       "BASE06": "#5e3d63",
       "BASE07": "#4a2a4e",
       "BASE08": "#d7263d",
-      "BASE09": "#f0742a",
-      "BASE0A": "#e0a106",
+      "BASE09": "#eb6211",
+      "BASE0A": "#b88405",
       "BASE0B": "#2a9d5c",
-      "BASE0C": "#0f9fb0",
+      "BASE0C": "#0e97a7",
       "BASE0D": "#3b7ddd",
       "BASE0E": "#c04ccf",
       "BASE0F": "#8c5a3c"
@@ -233,7 +234,7 @@
     "darker_background": "#f5d3e3",
     "error": "#d7263d",
     "foreground": "#4a2a4e",
-    "info": "#0f9fb0",
+    "info": "#0e97a7",
     "light_foreground": "#5e3d63",
     "lighter_background": "#fffafc",
     "link": "#3b7ddd",
@@ -242,16 +243,15 @@
     "success": "#2a9d5c",
     "surface": "#fbe4ee",
     "surface_alt": "#f8c8dc",
-    "warning": "#e0a106"
+    "warning": "#b88405"
   },
   "source": {
     "author": "peterholko",
     "branch": "main",
     "commit": "7e2fefd53f3964ee0ec9bbdde4189b39c0b55df9",
-    "imported_at": "2026-11-01T01:59:19.843415",
+    "imported_at": "2026-11-02T23:28:02.008458",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/peterholko/omarchy-bubblegum-theme"
   },
   "type": "light"

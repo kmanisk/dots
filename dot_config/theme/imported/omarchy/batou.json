@@ -19,7 +19,10 @@
       "backgrounds/BG1-b.png",
       "backgrounds/BG1.jpg",
       "backgrounds/BG3.jpg",
-      "backgrounds/BG4.jpg"
+      "backgrounds/BG4.jpg",
+      "unlock.png",
+      "backgrounds-alt/BG2.png",
+      "backgrounds-alt/BG5-test.png"
     ]
   },
   "authored": {
@@ -75,7 +78,7 @@
     "BASE0A": "#c6c4b0",
     "BASE0B": "#a5a297",
     "BASE0C": "#c2bbb0",
-    "BASE0D": "#605d5b",
+    "BASE0D": "#656260",
     "BASE0E": "#8a8575",
     "BASE0F": "#ac7339"
   },
@@ -95,7 +98,7 @@
     "light_grey": "#aeaaaa",
     "lightbg": "#1d1c1c",
     "line": "#1e1d1d",
-    "nord_blue": "#605d5b",
+    "nord_blue": "#656260",
     "one_bg": "#121212",
     "one_bg2": "#222228",
     "one_bg3": "#1a1a1e",
@@ -159,7 +162,7 @@
       "light_grey": "#aeaaaa",
       "lightbg": "#1d1c1c",
       "line": "#1e1d1d",
-      "nord_blue": "#605d5b",
+      "nord_blue": "#656260",
       "one_bg": "#121212",
       "one_bg2": "#222228",
       "one_bg3": "#1a1a1e",
@@ -184,7 +187,7 @@
     "semantic": {
       "accent": "#605d5b",
       "background": "#121212",
-      "border": "#383735",
+      "border": "#676562",
       "bright_foreground": "#a4a4a4",
       "cursor": "#a4a4a4",
       "dark_background": "#121212",
@@ -195,7 +198,7 @@
       "info": "#c2bbb0",
       "light_foreground": "#a4a4a4",
       "lighter_background": "#1a1a1e",
-      "link": "#605d5b",
+      "link": "#656260",
       "muted": "#626a78",
       "selection": "#222228",
       "selection_background": "#a4a4a4",
@@ -224,7 +227,7 @@
       "BASE0A": "#c6c4b0",
       "BASE0B": "#a5a297",
       "BASE0C": "#c2bbb0",
-      "BASE0D": "#605d5b",
+      "BASE0D": "#656260",
       "BASE0E": "#8a8575",
       "BASE0F": "#ac7339"
     }
@@ -233,7 +236,7 @@
   "semantic": {
     "accent": "#605d5b",
     "background": "#121212",
-    "border": "#383735",
+    "border": "#676562",
     "bright_foreground": "#a4a4a4",
     "cursor": "#a4a4a4",
     "dark_background": "#121212",
@@ -244,7 +247,7 @@
     "info": "#c2bbb0",
     "light_foreground": "#a4a4a4",
     "lighter_background": "#1a1a1e",
-    "link": "#605d5b",
+    "link": "#656260",
     "muted": "#626a78",
     "selection": "#222228",
     "selection_background": "#a4a4a4",
@@ -258,10 +261,9 @@
     "author": "HANCORE-linux",
     "branch": "main",
     "commit": "68af747b5b39839d54a5e5e518dfe25d5a0827bf",
-    "imported_at": "2026-11-01T01:59:16.101332",
+    "imported_at": "2026-11-02T23:15:45.565786",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/HANCORE-linux/omarchy-batou-theme"
   },
   "type": "dark"

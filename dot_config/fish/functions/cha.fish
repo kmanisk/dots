@@ -1,3 +1,3 @@
-function cha --description "Add file to chezmoi"
-    chezmoi add $argv
+function cha --wraps cadd --description 'Add a file to chezmoi'
+    cadd $argv
 end

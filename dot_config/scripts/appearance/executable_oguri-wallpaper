@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# oguri-wallpaper: Manage animated wallpapers via oguri on Wayland/Sway.
+#
+# Usage:
+#   oguri-wallpaper <image/gif> [scaling-mode] [filter] [anchor]
+#   oguri-wallpaper --stop
+#   oguri-wallpaper --status
+#   oguri-wallpaper --toggle
+# ==============================================================================
+set -euo pipefail
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/oguri"
+CONFIG_FILE="$CONFIG_DIR/config"
+SOCKET_PATH="${XDG_RUNTIME_DIR:-/tmp}/oguri"
+DEFAULT_SAMPLE="$HOME/.local/share/oguri/oguri-cap.gif"
+
+die() {
+    echo "oguri-wallpaper: $1" >&2
+    exit 1
+}
+
+notify() {
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -i preferences-desktop-wallpaper -t 2000 "Oguri Wallpaper" "$1"
+    fi
+}
+
+is_running() {
+    if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet oguri; then
+        return 0
+    fi
+    pgrep -x oguri >/dev/null 2>&1
+}
+
+start_daemon() {
+    if is_running; then
+        return 0
+    fi
+
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user start oguri
+    else
+        oguri >/dev/null 2>&1 &
+    fi
+
+    # Wait up to 3 seconds for socket creation
+    local waited=0
+    while [ ! -S "$SOCKET_PATH" ] && [ $waited -lt 30 ]; do
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+
+    if [ ! -S "$SOCKET_PATH" ]; then
+        die "Timed out waiting for oguri socket at $SOCKET_PATH"
+    fi
+}
+
+stop_daemon() {
+    if command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet oguri; then
+        systemctl --user stop oguri
+    elif pgrep -x oguri >/dev/null 2>&1; then
+        pkill -x oguri
+    fi
+
+    # Restore static wallpaper from current_wallpaper if present
+    if [ -f "$HOME/.config/current_wallpaper" ] && command -v swaymsg >/dev/null 2>&1; then
+        local current
+        current="$(cat "$HOME/.config/current_wallpaper")"
+        if [ -n "$current" ] && [ -f "$current" ]; then
+            swaymsg output "*" bg "$current" fill >/dev/null 2>&1 || true
+        fi
+    fi
+
+    notify "Stopped animated wallpaper daemon; restored static background"
+}
+
+set_wallpaper() {
+    local img="$1"
+    local mode="${2:-fill}"
+    local filter="${3:-best}"
+    local anchor="${4:-center}"
+
+    [ -f "$img" ] || die "File not found: $img"
+    local abs_img
+    abs_img="$(realpath "$img")"
+
+    # Ensure config file exists with strict no-space ini syntax
+    mkdir -p "$CONFIG_DIR"
+    cat << EOF > "$CONFIG_FILE"
+# Oguri configuration
+[output *]
+image=$abs_img
+filter=$filter
+scaling-mode=$mode
+anchor=$anchor
+EOF
+
+    start_daemon
+
+    ogurictl output '*' \
+        --image "$abs_img" \
+        --scaling-mode "$mode" \
+        --filter "$filter" \
+        --anchor "$anchor"
+
+    notify "Set animated wallpaper: $(basename "$abs_img")"
+}
+
+case "${1:-}" in
+    ""|"-h"|"--help"|"help")
+        echo "Usage: oguri-wallpaper <image|gif> [scaling-mode] [filter] [anchor]"
+        echo "       oguri-wallpaper --stop"
+        echo "       oguri-wallpaper --status"
+        echo "       oguri-wallpaper --toggle"
+        exit 0
+        ;;
+    "--stop"|"stop")
+        stop_daemon
+        ;;
+    "--status"|"status")
+        if is_running; then
+            echo "oguri is running"
+            if [ -f "$CONFIG_FILE" ]; then
+                grep -E '^(image|scaling-mode|filter|anchor)=' "$CONFIG_FILE" || true
+            fi
+        else
+            echo "oguri is not running"
+        fi
+        ;;
+    "--toggle"|"toggle")
+        if is_running; then
+            stop_daemon
+        else
+            # Pick image from config or fallback to sample
+            target="$DEFAULT_SAMPLE"
+            if [ -f "$CONFIG_FILE" ]; then
+                cfg_img="$(grep -E '^image=' "$CONFIG_FILE" | cut -d= -f2-)"
+                if [ -n "$cfg_img" ] && [ -f "$cfg_img" ]; then
+                    target="$cfg_img"
+                fi
+            fi
+            set_wallpaper "$target"
+        fi
+        ;;
+    *)
+        set_wallpaper "$1" "${2:-fill}" "${3:-best}" "${4:-center}"
+        ;;
+esac

@@ -13,12 +13,18 @@ key.txt
 # --- Volatile runtime state (reproducible scripts, never the session data) ---
 .config/sway/session/**
 .config/fish/fish_variables
+# Local script archive: historical backups and references to installed commands.
+# Do not import local or private executable contents into the repository.
+.config/scripts/archive
+.config/scripts/archive/**
 .local/share/Steam/userdata/**
 .local/share/Steam/steamapps/**
 .local/share/Steam/config/**
 .steam/**
 
 # --- Internal Repository Paths (never deploy to $HOME) ---
+saved_games
+saved_games/**
 README.md
 install.sh
 packages/**
@@ -61,3 +67,12 @@ GTAIV_WORKING_CONFIG.md
 {{ end }}
 **/*.pyc
 **/__pycache__/**
+
+# --- Optional source-only assets (retain the source, do not reinstall) ---
+KEYBOARD_WORKFLOW.md
+.local/bin/build-cursor-sizes
+.local/lib/eldenring
+.local/lib/eldenring/**
+{{ if not (stat "/mnt/Games/NonSteamGames/Anger Foot/Anger Foot.exe") }}
+.local/share/applications/proton-anger-foot.desktop
+{{ end }}

@@ -1,0 +1,6 @@
+#!/bin/sh
+export DOTENV_CONFIG_PATH='{{ .chezmoi.homeDir }}/.config/bridge-dev/.env'
+export BRIDGEDEV_RUNTIME_MODE=portable
+TARGET="{{ .chezmoi.homeDir }}/.local/share/bridge-dev/current/dist/cli.js"
+[ -f "$TARGET" ] || TARGET="{{ .chezmoi.homeDir }}/.local/share/bridge-dev/app/dist/cli.js"
+exec '/usr/bin/node' "$TARGET" "$@"

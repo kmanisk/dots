@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The experimental X-Lite guest was removed. Nano11 is the only installed
+# Windows backend; retain this interface for the shared desktop/Fish controls.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/windows"
+STATE_FILE="$STATE_DIR/selected"
+
+active() {
+  if nano11 status 2>/dev/null | grep -q 'nano11: native QEMU running'; then
+    printf '11\n'
+  else
+    printf 'none\n'
+  fi
+}
+
+select_backend() {
+  case "${1:-}" in
+    11)
+      (umask 077; mkdir -p -- "$STATE_DIR")
+      chmod 0700 "$STATE_DIR"
+      exec 9>"$STATE_DIR/selector.lock"
+      flock -w 5 9 || { echo 'windows-backend: selector is busy' >&2; return 1; }
+      local tmp
+      tmp="$(mktemp "$STATE_DIR/.selected.XXXXXX")"
+      trap 'rm -f -- "$tmp"' EXIT
+      printf '11\n' > "$tmp"
+      chmod 0600 "$tmp"
+      mv -f -- "$tmp" "$STATE_FILE"
+      trap - EXIT
+      printf '11\n'
+      ;;
+    10)
+      echo 'windows-backend: Windows 10 X-Lite was removed. Only Nano11 is installed.' >&2
+      return 1
+      ;;
+    *)
+      echo 'windows-backend: select requires 11' >&2
+      return 2
+      ;;
+  esac
+}
+case "${1:-}" in
+  selected) [ "$#" -eq 1 ] || exit 2; printf '11\n' ;;
+  active) [ "$#" -eq 1 ] || exit 2; active ;;
+  resolve) [ "$#" -eq 1 ] || exit 2; printf '11\n' ;;
+  select) [ "$#" -eq 2 ] || exit 2; select_backend "$2" ;;
+  *) echo 'usage: windows-backend {selected|active|resolve|select 11}' >&2; exit 2 ;;
+esac

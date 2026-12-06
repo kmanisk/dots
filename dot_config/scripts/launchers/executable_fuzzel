@@ -1,0 +1,43 @@
+#!/bin/bash
+# ==============================================================================
+# fuzzel: Gaming workspace guard wrapper
+# Prevents intrusive menu overlays while on gaming workspace ($ws4).
+# Allowed on all other workspaces (1, 2, 3, 5-10).
+# ==============================================================================
+
+toggle=0
+if [ "$#" -eq 1 ] && [ "$1" = "--toggle-app" ]; then
+    toggle=1
+    shift
+fi
+if [ -n "${SWAYSOCK:-}" ]; then
+    focused_ws=$(swaymsg -t get_workspaces -r 2>/dev/null | jq -r '.[] | select(.focused).name' 2>/dev/null)
+    if [ "$focused_ws" = "4" ]; then
+        exit 0
+    fi
+fi
+
+# Prefer native Foto for the argument-free application launcher only.
+# Existing dmenu clients keep the exact Fuzzel protocol. Explicit legacy app
+# mode remains available; Foto itself handles its scoped open/close toggle.
+if [ "${1:-}" = "--legacy-app" ] && [ "$#" -eq 1 ]; then
+    shift
+elif [ "$#" -eq 0 ] && [ "${MENU_BACKEND:-foto}" = foto ] &&
+    [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/.local/libexec/foto-theme/foto" ]; then
+    exec "$HOME/.local/libexec/foto-theme/foto" --desktop
+fi
+
+# The native path uses Foto's scoped PID-safe app toggle. Only the explicit
+# fallback toggle may terminate a same-user Fuzzel process.
+if [ "$toggle" -eq 1 ] && pkill -x -u "$UID" fuzzel; then
+    exit 0
+fi
+
+# The fallback argument-free application launcher uses the PNG-preview build.
+# If the packaged binary changes, use stock until the patch is revalidated.
+preview="$HOME/.local/libexec/fuzzel-preview"
+if [ "$#" -eq 0 ] && [ -x "$preview/fuzzel" ] &&
+    sha256sum -c --status "$preview/stock.sha256" 2>/dev/null; then
+    exec "$preview/fuzzel"
+fi
+exec /usr/bin/fuzzel "$@"

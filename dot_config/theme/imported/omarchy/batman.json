@@ -19,7 +19,16 @@
       "backgrounds/1-batwing-rise.jpg",
       "backgrounds/2-caped-noir.jpg",
       "backgrounds/3-gotham-vigil.jpg",
-      "backgrounds/4-eclipse-knight.jpg"
+      "backgrounds/4-eclipse-knight.jpg",
+      "backgrounds/5-moonlit-swarm.jpg",
+      "backgrounds/6-gargoyle-vigil.jpg",
+      "backgrounds/7-cave-sentinel.jpg",
+      "backgrounds/8-split-batsigil.jpg",
+      "backgrounds/9-rainy-knight.jpg",
+      "backgrounds/10-moon-silhouette.jpg",
+      "backgrounds/11-gotham-crest.jpg",
+      "backgrounds/12-catwoman-duet.jpg",
+      "backgrounds/13-yellow-knight.jpg"
     ]
   },
   "authored": {
@@ -74,7 +83,7 @@
     "BASE09": "#f3fd21",
     "BASE0A": "#f3fd21",
     "BASE0B": "#c8be46",
-    "BASE0C": "#615f5e",
+    "BASE0C": "#6b6968",
     "BASE0D": "#737074",
     "BASE0E": "#737271",
     "BASE0F": "#736d21"
@@ -192,7 +201,7 @@
       "darker_bg": "#1a1b1c",
       "error": "#e6db43",
       "foreground": "#a7a8a3",
-      "info": "#615f5e",
+      "info": "#6b6968",
       "light_fg": "#c5c5be",
       "lighter_bg": "#1b1d1e",
       "link": "#737074",
@@ -223,7 +232,7 @@
       "BASE09": "#f3fd21",
       "BASE0A": "#f3fd21",
       "BASE0B": "#c8be46",
-      "BASE0C": "#615f5e",
+      "BASE0C": "#6b6968",
       "BASE0D": "#737074",
       "BASE0E": "#737271",
       "BASE0F": "#736d21"
@@ -241,7 +250,7 @@
     "darker_bg": "#1a1b1c",
     "error": "#e6db43",
     "foreground": "#a7a8a3",
-    "info": "#615f5e",
+    "info": "#6b6968",
     "light_fg": "#c5c5be",
     "lighter_bg": "#1b1d1e",
     "link": "#737074",
@@ -258,10 +267,9 @@
     "author": "OldJobobo",
     "branch": "master",
     "commit": "f7dac498aa3570b13bd10f50657dea4eb92345f8",
-    "imported_at": "2026-11-01T01:59:04.780489",
+    "imported_at": "2026-11-02T23:25:53.818408",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/OldJobobo/omarchy-batman-theme"
   },
   "type": "dark"

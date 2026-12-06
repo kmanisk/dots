@@ -1,0 +1,38 @@
+# Waydroid Google Photos Pixel XL (marlin) configuration
+# Keeps Android 13 SDK_INT/RELEASE intact for official Photos 8.x compatibility.
+
+# Build fields (inside com.google.android.apps.photos only)
+BRAND=google
+MANUFACTURER=Google
+MODEL=Pixel XL
+PRODUCT=marlin
+DEVICE=marlin
+HARDWARE=marlin
+BOARD=marlin
+FINGERPRINT=google/marlin/marlin:10/QP1A.191005.007.A3/5972272:user/release-keys
+ID=QP1A.191005.007.A3
+DISPLAY=QP1A.191005.007.A3
+TAGS=release-keys
+TYPE=user
+
+# SystemProperties overrides (inside com.google.android.apps.photos only)
+ro.product.brand=google
+ro.product.manufacturer=Google
+ro.product.model=Pixel XL
+ro.product.name=marlin
+ro.product.device=marlin
+ro.product.board=marlin
+ro.hardware=marlin
+ro.build.product=marlin
+ro.build.fingerprint=google/marlin/marlin:10/QP1A.191005.007.A3/5972272:user/release-keys
+ro.build.tags=release-keys
+ro.build.type=user
+*.product.brand=google
+*.product.manufacturer=Google
+*.product.model=Pixel XL
+*.product.name=marlin
+*.product.device=marlin
+*.build.fingerprint=google/marlin/marlin:10/QP1A.191005.007.A3/5972272:user/release-keys
+
+# Set to 1 for verbose logcat debugging under tag WaydroidGPhotosPixel
+verboseLogs=0

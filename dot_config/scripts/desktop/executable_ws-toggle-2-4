@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+set -eu
+# ws-toggle-2-4 — instantly toggle between workspaces 2 and 4 only.
+# On ws2 -> ws4, anywhere else -> ws2.
+IPC="i3-msg"
+[ -n "${SWAYSOCK:-}" ] && IPC="swaymsg"
+WORKSPACES=$("$IPC" -t get_workspaces) || exit 1
+CUR=$(printf '%s\n' "$WORKSPACES" | jq -er '[.[] | select(.focused == true) | .name] | if length == 1 then .[0] else error("no unique focused workspace") end') || exit 1
+if [ "$CUR" = "2" ]; then
+    "$IPC" "workspace number 4; mode \"gaming\"" | jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' >/dev/null
+else
+    "$IPC" "workspace number 2; mode \"default\"" | jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' >/dev/null
+fi

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# cliphist-prune: periodic maintenance for the clipboard store (weekly timer).
+#
+# Retention is enforced by cliphist itself. Rebuilding via decode/store
+# changes IDs used by open pickers and races with clipboard writes.
+# Never replace a live BoltDB. Preserve the existing 30-day pin policy.
+# ==============================================================================
+set -euo pipefail
+PIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/clipboard_pins"
+
+if [ -d "$PIN_DIR" ]; then
+    find "$PIN_DIR" -type f -mtime +30 -delete
+fi
+printf '%s\n' 'cliphist-prune: pin retention complete; live database left intact'

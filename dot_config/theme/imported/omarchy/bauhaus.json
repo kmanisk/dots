@@ -19,7 +19,8 @@
       "backgrounds/Bauhaus02.jpg",
       "backgrounds/Bauhaus03.jpg",
       "backgrounds/Bauhaus04.jpg",
-      "backgrounds/Bauhaus05.jpg"
+      "backgrounds/Bauhaus05.jpg",
+      "backgrounds/G07GDvGa0AAfs5Q.jpeg"
     ]
   },
   "authored": {
@@ -56,7 +57,7 @@
     "BASE01": "#181818",
     "BASE02": "#2b3040",
     "BASE03": "#585858",
-    "BASE04": "#585858",
+    "BASE04": "#676767",
     "BASE05": "#e0e0e0",
     "BASE06": "#e0e0e0",
     "BASE07": "#e0e0e0",
@@ -81,8 +82,8 @@
     "green": "#98c379",
     "grey": "#585858",
     "grey_fg": "#585858",
-    "grey_fg2": "#585858",
-    "light_grey": "#818181",
+    "grey_fg2": "#676767",
+    "light_grey": "#8b8b8b",
     "lightbg": "#353637",
     "line": "#383839",
     "nord_blue": "#61afef",
@@ -145,8 +146,8 @@
       "green": "#98c379",
       "grey": "#585858",
       "grey_fg": "#585858",
-      "grey_fg2": "#585858",
-      "light_grey": "#818181",
+      "grey_fg2": "#676767",
+      "light_grey": "#8b8b8b",
       "lightbg": "#353637",
       "line": "#383839",
       "nord_blue": "#61afef",
@@ -190,7 +191,7 @@
       "warning": "#e5c07b"
     }
   },
-  "display_name": "Bauhaus",
+  "display_name": "Theme: Bauhaus",
   "name": "bauhaus",
   "palette": {
     "accent": "#eaeff5",
@@ -199,7 +200,7 @@
       "BASE01": "#181818",
       "BASE02": "#2b3040",
       "BASE03": "#585858",
-      "BASE04": "#585858",
+      "BASE04": "#676767",
       "BASE05": "#e0e0e0",
       "BASE06": "#e0e0e0",
       "BASE07": "#e0e0e0",
@@ -236,10 +237,9 @@
     "author": "somerocketeer",
     "branch": "main",
     "commit": "bfcabfddb89dc56e95441b7a43919c662a468a14",
-    "imported_at": "2026-11-01T01:58:59.871113",
+    "imported_at": "2026-11-02T23:24:06.443010",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/somerocketeer/omarchy-bauhaus-theme"
   },
   "type": "dark"

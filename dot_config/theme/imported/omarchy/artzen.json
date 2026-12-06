@@ -192,7 +192,7 @@
       "warning": "#bb6d6c"
     }
   },
-  "display_name": "Artzen",
+  "display_name": "Artzen - Elegant dark theme for",
   "name": "artzen",
   "palette": {
     "accent": "#fdf9f8",
@@ -239,10 +239,9 @@
     "author": "tahfizhabib",
     "branch": "main",
     "commit": "d4255350a0ca7acd3f681b5da49e46bd15f41b9a",
-    "imported_at": "2026-11-01T01:58:52.281718",
+    "imported_at": "2026-11-02T23:23:04.750719",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/tahfizhabib/omarchy-artzen-theme"
   },
   "type": "dark"

@@ -19,7 +19,17 @@
       "backgrounds/2-b.jpg",
       "backgrounds/3-C.jpg",
       "backgrounds/4-e.png",
-      "backgrounds/5-d.png"
+      "backgrounds/5-d.png",
+      "backgrounds/6-f.jpg",
+      "backgrounds/7-g.jpg",
+      "backgrounds/8-h.jpg",
+      "backgrounds/9-i.jpg",
+      "backgrounds/10-j.png",
+      "backgrounds/11-k.jpg",
+      "backgrounds/12-l.png",
+      "backgrounds/13-m.jpeg",
+      "backgrounds/wallhaven-1q2jq9.jpg",
+      "backgrounds/wallhaven-w5x8rx.jpg"
     ]
   },
   "authored": {
@@ -67,7 +77,7 @@
     "BASE09": "#646464",
     "BASE0A": "#b9b9b9",
     "BASE0B": "#8e8e8e",
-    "BASE0C": "#585858",
+    "BASE0C": "#5d5d5d",
     "BASE0D": "#989898",
     "BASE0E": "#747474",
     "BASE0F": "#747474"
@@ -181,7 +191,7 @@
       "cursor": "#ffffff",
       "error": "#646464",
       "foreground": "#ffffff",
-      "info": "#585858",
+      "info": "#5d5d5d",
       "link": "#989898",
       "muted": "#262626",
       "selection": "#151515",
@@ -193,7 +203,7 @@
       "warning": "#b9b9b9"
     }
   },
-  "display_name": "Black Arch",
+  "display_name": "Black_Arch - Omarchy",
   "name": "black-arch",
   "palette": {
     "accent": "#989898",
@@ -210,7 +220,7 @@
       "BASE09": "#646464",
       "BASE0A": "#b9b9b9",
       "BASE0B": "#8e8e8e",
-      "BASE0C": "#585858",
+      "BASE0C": "#5d5d5d",
       "BASE0D": "#989898",
       "BASE0E": "#747474",
       "BASE0F": "#747474"
@@ -224,7 +234,7 @@
     "cursor": "#ffffff",
     "error": "#646464",
     "foreground": "#ffffff",
-    "info": "#585858",
+    "info": "#5d5d5d",
     "link": "#989898",
     "muted": "#262626",
     "selection": "#151515",
@@ -239,10 +249,9 @@
     "author": "ankur311sudo",
     "branch": "main",
     "commit": "fe2c966306d1d2ea64973aaea56696bf59db8dbe",
-    "imported_at": "2026-11-01T01:59:07.440032",
+    "imported_at": "2026-11-02T23:27:51.233423",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/ankur311sudo/black_arch"
   },
   "type": "dark"

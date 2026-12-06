@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# One-shot NVIDIA capabilities and per-application launch profiles.
+set -euo pipefail
+source "$HOME/.local/lib/nvidia-game.sh"
+usage(){
+    cat <<'EOF'
+Usage: nvidia-game status
+       nvidia-game PROFILE COMMAND [ARGS...]
+       nvidia-game --dry-run PROFILE COMMAND [ARGS...]
+Profiles:
+  default         Leave existing application settings alone
+  nvapi           Enable real NVAPI support
+  recommended     Request recommended DLSS Super Resolution model
+  recommended-rr  Request recommended SR and Ray Reconstruction models
+  quality         Request recommended SR model, Quality mode
+  balanced        Request recommended SR model, Balanced mode
+  performance     Request recommended SR model, Performance mode
+  dlaa            Request native-resolution DLAA
+  reflex          Opt in to installed Proton Vulkan Reflex layer
+  gl-quality      OpenGL 16x anisotropy, shader cache, threaded optimization
+Use only supported application features. DLSS mode/model requests are not
+guaranteed by a game's DLL. Enable Reflex/FG inside the game where supported.
+For nonsteam-run use NONSTEAM_PACING=mfg2|mfg3|mfg4 for native FG.
+No clock/power changes, downloads, registry indicator writes or daemon.
+EOF
+}
+case "${1:-}" in
+ --help|-h|'') usage; exit 0;;
+ status)
+    nvidia-smi --query-gpu=name,driver_version,pstate,memory.used,memory.total,power.draw,temperature.gpu --format=csv
+    printf '
+BAR1:
+'; nvidia-smi -q -d MEMORY | sed -n '/BAR1 Memory Usage/,+3p'
+    printf '
+Dynamic Boost: '; systemctl is-active nvidia-powerd.service || :
+    printf '
+Display:
+'; swaymsg -r -t get_outputs 2>/dev/null | jq '.[] | select(.active) | {name,adaptive_sync_status,allow_tearing,current_mode}' || :
+    printf '
+Profiles:
+'; usage; exit 0;;
+esac
+dry=0
+if [[ "$1" == --dry-run ]];then dry=1;shift;fi
+(($#>=2)) || { usage >&2; exit 2; }
+profile="$1";shift
+nvidia_profile_valid "$profile" || { echo "Unknown NVIDIA profile: $profile" >&2;exit 2; }
+nvidia_profile_apply "$profile"
+if ((dry));then
+    printf 'PROFILE=%s
+' "$profile"
+    env | grep -E '^(DXVK_NVAPI_|DXVK_ENABLE_NVAPI=|PROTON_ENABLE_NVAPI=|PROTON_DISABLE_NVAPI=|__GL_)' | sort || :
+    printf 'COMMAND=';printf '%q ' "$@";printf '
+'
+    exit 0
+fi
+if [[ "$(basename -- "$1")" == nonsteam-run ]];then export NONSTEAM_NVIDIA="$profile";fi
+exec "$@"

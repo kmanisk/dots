@@ -31,7 +31,7 @@ if ! git diff --quiet -- docs/system/SYSTEM_CONTEXT.md; then
 fi
 
 # Sway has a safe read-only validator, so require it when Sway/UI-scale implementation changes.
-sway_change_re='^(dot_config/sway/|dot_config/ui-metrics\.conf$|dot_local/bin/executable_(ui-scale|ui-sync|sway-check|sway-safe-reload)$)'
+sway_change_re='^(dot_config/sway/|dot_config/ui-metrics\.conf$|dot_local/bin/(executable|symlink)_(ui-scale|ui-sync|sway-check|sway-safe-reload)$|dot_config/scripts/[^/]+/executable_(ui-scale|ui-sync|sway-check|sway-safe-reload)$)'
 sync_args=()
 if grep -Eq "$sway_change_re" <<<"$staged"; then
     printf 'pre-commit: Sway/UI source changed; running Sway validation\n'

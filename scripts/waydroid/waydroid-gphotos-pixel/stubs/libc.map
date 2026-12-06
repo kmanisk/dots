@@ -1,0 +1,25 @@
+LIBC {
+  global:
+    open;
+    read;
+    write;
+    close;
+    __errno;
+    malloc;
+    free;
+    memcpy;
+    memset;
+    strlen;
+    strcmp;
+    strncmp;
+    strdup;
+    snprintf;
+    __system_property_get;
+  local:
+    *;
+};
+
+LIBC_O {
+  global:
+    __system_property_read_callback;
+};

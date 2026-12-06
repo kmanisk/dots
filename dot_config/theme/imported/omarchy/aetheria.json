@@ -19,7 +19,8 @@
       "backgrounds/aetheria-2-4k@.jpg",
       "backgrounds/aetheria-3-4k@.jpg",
       "backgrounds/aetheria-4-4k@.jpg",
-      "backgrounds/aetheria-5-4k@.jpg"
+      "backgrounds/aetheria-5-4k@.jpg",
+      "backgrounds/aetheria-6-4k.jpg"
     ]
   },
   "authored": {
@@ -59,9 +60,9 @@
     "BASE01": "#000000",
     "BASE02": "#271124",
     "BASE03": "#c53253",
-    "BASE04": "#a60234",
+    "BASE04": "#c4023d",
     "BASE05": "#14b9b5",
-    "BASE06": "#a60234",
+    "BASE06": "#f7034d",
     "BASE07": "#14b9b5",
     "BASE08": "#c8e967",
     "BASE09": "#ce4f48",
@@ -70,7 +71,7 @@
     "BASE0C": "#ff7f41",
     "BASE0D": "#be3f50",
     "BASE0E": "#9147a8",
-    "BASE0F": "#6c032c"
+    "BASE0F": "#bb054c"
   },
   "base_30": {
     "baby_pink": "#9147a8",
@@ -84,8 +85,8 @@
     "green": "#e20342",
     "grey": "#c53253",
     "grey_fg": "#a60234",
-    "grey_fg2": "#a60234",
-    "light_grey": "#7a395b",
+    "grey_fg2": "#c4023d",
+    "light_grey": "#8f3961",
     "lightbg": "#271124",
     "line": "#281125",
     "nord_blue": "#be3f50",
@@ -148,8 +149,8 @@
       "green": "#e20342",
       "grey": "#c53253",
       "grey_fg": "#a60234",
-      "grey_fg2": "#a60234",
-      "light_grey": "#7a395b",
+      "grey_fg2": "#c4023d",
+      "light_grey": "#8f3961",
       "lightbg": "#271124",
       "line": "#281125",
       "nord_blue": "#be3f50",
@@ -177,7 +178,7 @@
     "semantic": {
       "accent": "#be3f50",
       "background": "#0e091d",
-      "border": "#a60234",
+      "border": "#c4023d",
       "cursor": "#ff7f41",
       "error": "#c8e967",
       "foreground": "#14b9b5",
@@ -193,7 +194,7 @@
       "warning": "#7cd699"
     }
   },
-  "display_name": "Aetheria",
+  "display_name": "Installation",
   "name": "aetheria",
   "palette": {
     "accent": "#be3f50",
@@ -202,9 +203,9 @@
       "BASE01": "#000000",
       "BASE02": "#271124",
       "BASE03": "#c53253",
-      "BASE04": "#a60234",
+      "BASE04": "#c4023d",
       "BASE05": "#14b9b5",
-      "BASE06": "#a60234",
+      "BASE06": "#f7034d",
       "BASE07": "#14b9b5",
       "BASE08": "#c8e967",
       "BASE09": "#ce4f48",
@@ -213,14 +214,14 @@
       "BASE0C": "#ff7f41",
       "BASE0D": "#be3f50",
       "BASE0E": "#9147a8",
-      "BASE0F": "#6c032c"
+      "BASE0F": "#bb054c"
     }
   },
   "schema": 1,
   "semantic": {
     "accent": "#be3f50",
     "background": "#0e091d",
-    "border": "#a60234",
+    "border": "#c4023d",
     "cursor": "#ff7f41",
     "error": "#c8e967",
     "foreground": "#14b9b5",
@@ -239,10 +240,9 @@
     "author": "JJDizz1L",
     "branch": "omarchy-aetheria-theme",
     "commit": "dcf698e2a16226b8ec8b5a70fe8b1fd153daf0d7",
-    "imported_at": "2026-11-01T01:58:47.157935",
+    "imported_at": "2026-11-02T23:22:20.637963",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/JJDizz1L/aetheria"
   },
   "type": "dark"

@@ -48,7 +48,8 @@ if [ "$LOGIN_MODE" = "getty-tty1-autologin" ]; then
     # 2. Reconcile getty@tty1 autologin override
     DESIRED_CONTENT="[Service]
 ExecStart=
-ExecStart=-/usr/bin/agetty --autologin {{ .chezmoi.username }} --noclear %I \$TERM"
+ExecStart=-/usr/bin/agetty --autologin {{ .chezmoi.username }} --noclear %I \$TERM
+RestartSec=2s"
 
     CURRENT_CONTENT=""
     if [ -f "$GETTY_OVERRIDE_FILE" ]; then

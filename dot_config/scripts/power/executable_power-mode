@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""One-shot ASUS platform and display refresh profiles; no daemon."""
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+MODES = {
+    "battery": ("Quiet", 60),
+    "daily": ("Balanced", 165),
+    "development": ("Balanced", 165),
+    "gaming": ("Performance", 165),
+    "night": ("Quiet", 60),
+}
+
+def run(*args):
+    return subprocess.run(args, check=True, text=True, capture_output=True, timeout=10).stdout
+
+def on_ac():
+    supplies = Path("/sys/class/power_supply")
+    return any((p/"online").is_file() and (p/"online").read_text().strip()=="1" for p in supplies.iterdir())
+
+def panel():
+    outputs=json.loads(run("swaymsg","-r","-t","get_outputs"))
+    panels=[o for o in outputs if o.get("active") and o["name"].startswith("eDP-")]
+    if len(panels)!=1:
+        raise ValueError("Expected one active internal panel; use --profile-only")
+    return panels[0]
+
+def set_refresh(output, mode):
+    args=("swaymsg","-r","output",output["name"],"mode",
+          f"{mode['width']}x{mode['height']}@{mode['refresh']/1000:.3f}Hz")
+    if not all(x.get("success") for x in json.loads(run(*args))):
+        raise RuntimeError("Display mode rejected")
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("mode",nargs="?",default="status",choices=["status","auto",*MODES])
+    p.add_argument("--profile-only",action="store_true",help="Do not change display refresh")
+    p.add_argument("--dry-run",action="store_true")
+    a=p.parse_args()
+    try:
+        if a.mode=="status":
+            print(run("asusctl","profile","get").strip())
+            try:
+                o=panel()
+                print(f"Panel: {o['current_mode']['refresh']/1000:.3f} Hz")
+            except (OSError,ValueError,subprocess.SubprocessError):
+                print("Panel: unavailable")
+            return 0
+        mode=("daily" if on_ac() else "battery") if a.mode=="auto" else a.mode
+        profile,hz=MODES[mode]
+        old=Path("/sys/firmware/acpi/platform_profile").read_text().strip()
+        if old.lower() not in ("quiet","balanced","performance"):
+            raise ValueError("Unrecognized current ASUS profile")
+        o=desired=None
+        if not a.profile_only:
+            o=panel(); current=o["current_mode"]
+            desired=next((m for m in o["modes"] if m["width"]==current["width"] and m["height"]==current["height"] and abs(m["refresh"]/1000-hz)<1),None)
+            if desired is None:
+                raise ValueError(f"No native {hz} Hz mode; use --profile-only")
+        print(f"{mode}: {profile}; {'unchanged refresh' if a.profile_only else str(hz)+' Hz'}")
+        if a.dry_run:return 0
+        try:
+            if old.lower()!=profile.lower():
+                run("asusctl","profile","set",profile)
+            if Path("/sys/firmware/acpi/platform_profile").read_text().strip().lower()!=profile.lower():
+                raise RuntimeError("Hardware did not confirm requested profile")
+            if desired and desired!=o["current_mode"]:
+                set_refresh(o,desired)
+                if panel()["current_mode"]["refresh"]!=desired["refresh"]:
+                    raise RuntimeError("Display refresh verification failed")
+        except Exception:
+            try:
+                run("asusctl","profile","set",old.title())
+                if o: set_refresh(o,o["current_mode"])
+            except Exception as exc:
+                print(f"Rollback warning: {exc}",file=sys.stderr)
+            raise
+        return 0
+    except (OSError,ValueError,KeyError,RuntimeError,subprocess.SubprocessError) as exc:
+        print(f"power-mode: {exc}",file=sys.stderr)
+        return 1
+
+if __name__=="__main__":
+    sys.exit(main())

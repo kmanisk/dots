@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Bounded temporary screenshot queue; no background worker.
+set -euo pipefail
+umask 077
+BUF_DIR="${XDG_RUNTIME_DIR:-/tmp}/screenshot-buffer-$UID"
+ARCHIVE_DIR="$BUF_DIR/archive"
+mkdir -p "$BUF_DIR" "$ARCHIVE_DIR"
+chmod 700 "$BUF_DIR" "$ARCHIVE_DIR"
+exec 9>"$BUF_DIR/.maintenance.lock"
+flock 9
+shopt -s nullglob
+prune() {
+    # Expire queue and archive images, never permanent screenshots or clipboard history.
+    find "$BUF_DIR" "$ARCHIVE_DIR" -maxdepth 1 -type f \( -name 'shot_*.png' -o -name 'stitched_*.png' \) -mmin +29 -delete
+    local -a shots=("$BUF_DIR"/shot_*.png)
+    # Timestamp-based filenames have equal width; lexical order is chronological.
+    while (( ${#shots[@]} > 10 )); do
+        rm -f -- "${shots[0]}"
+        shots=("${shots[@]:1}")
+    done
+    local -a archived=()
+    mapfile -d '' -t archived < <(find "$ARCHIVE_DIR" -maxdepth 1 -type f \( -name 'shot_*.png' -o -name 'stitched_*.png' \) -printf '%T@ %p\0' | sort -z -n)
+    local allowed=$((10 - ${#shots[@]}))
+    while (( ${#archived[@]} > allowed )); do
+        rm -f -- "${archived[0]#* }"
+        archived=("${archived[@]:1}")
+    done
+}
+arm() {
+    # A single transient timer, only while a capture is fresh. No enabled unit or daemon.
+    if systemctl --user is-active --quiet screenshot-buffer-expiry.timer; then
+        systemctl --user restart screenshot-buffer-expiry.timer
+    else
+        systemd-run --user --quiet --collect --unit=screenshot-buffer-expiry \
+            --on-active=30min --on-unit-active=1min --timer-property=AccuracySec=1s \
+            --timer-property=RemainAfterElapse=no \
+            "$HOME/.local/bin/screenshot-buffer-maintain" expire
+    fi
+}
+case "${1:-prune}" in
+    add)
+        [[ $# == 2 && -f "$2" && -s "$2" ]] || exit 2
+        prune
+        if [[ ! -e "$BUF_DIR/.disabled" ]]; then
+            dst="$BUF_DIR/shot_$(date +%s%N).png"
+            cp -- "$2" "$dst"
+            touch -- "$dst"
+            prune
+            arm >/dev/null 2>&1 || true
+        fi
+        ;;
+    prune) prune ;;
+    expire)
+        prune
+        images=("$BUF_DIR"/shot_*.png "$BUF_DIR"/stitched_*.png "$ARCHIVE_DIR"/shot_*.png "$ARCHIVE_DIR"/stitched_*.png)
+        if (( ${#images[@]} == 0 )); then
+            systemctl --user stop screenshot-buffer-expiry.timer >/dev/null 2>&1 || true
+        fi
+        ;;
+    clear)
+        rm -f -- "$BUF_DIR"/shot_*.png "$BUF_DIR"/stitched_*.png "$ARCHIVE_DIR"/shot_*.png "$ARCHIVE_DIR"/stitched_*.png
+        systemctl --user stop screenshot-buffer-expiry.timer >/dev/null 2>&1 || true
+        ;;
+    *) exit 2 ;;
+esac

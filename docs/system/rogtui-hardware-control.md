@@ -15,7 +15,7 @@ charge limit (60%), fan curves, MUX mode, and lighting were not changed.
 The initial test run did overwrite saved mock RGB preferences before this bug
 was discovered. Lighting remained off; the exact earlier saved RGB preference
 cannot be recovered from the collected evidence. See the
-[audit](workstation-audit-2026-10-23.md) for this limitation and binary rollback.
+[audit](../archive/audits/workstation-audit-2026-10-23.md) for this limitation and binary rollback.
 The saved brightness was aligned with the observed firmware Off state after
 confirming it still matched the test output; this did not write hardware.
 
@@ -102,6 +102,14 @@ Reads the active desktop palette dynamically from `~/.local/state/theme/colors.s
 - **CpuLoad:** CPU usage monitor tracking aggregate core utilization.
 
 ---
+
+## One-shot usage profiles (2026-11-27)
+
+`power-mode status|battery|daily|development|gaming|night|auto` uses the existing ASUS controller and Sway IPC. Battery/night select Quiet and native 60 Hz; daily/development Balanced and native 165 Hz; gaming Performance and native 165 Hz. Auto evaluates AC state once. Supports --profile-only and --dry-run. Validates native panel mode before changes and attempts rollback of profile/refresh on failure. Scale, brightness, charge threshold, fan curves, VRR policy and MUX remain untouched. No new daemon or timer; existing ASUS AC/Battery preferences unchanged. Live dry-run for all six modes, mocked apply and rejected-display rollback passed. Actual hardware mode changes not performed during verification.
+
+## Game-specific profile transactions (2026-11-27)
+
+Heavy-title launches through nonsteam-run (RoboCop Unfinished Business and System Shock Remake) and Elden Ring use the shared game-power.sh helper, with exact prior-profile restoration, lock ownership and verification. Far Cry 3 retains the existing profile. CS2 remains separately managed by its protected launcher. Existing AC/Battery preferences are unchanged. See docs/gaming/nonsteam/nonsteam-run.md for test evidence and limitations.
 
 ## Power Profiles & Battery Health Management
 

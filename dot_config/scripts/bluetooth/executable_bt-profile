@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Explicit Bluetooth profile selection. Do not replace the default microphone.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+fail() {
+    printf 'bt-profile: %s\n' "$1" >&2
+    notify-send -u low "Bluetooth Audio" "$1" 2>/dev/null || true
+    exit 1
+}
+action="${1:-toggle}"
+case "$action" in
+    handsfree|hfp|mic|hifi|a2dp|off|stereo|toggle|status) ;;
+    *) echo 'Usage: bt-profile [handsfree|hifi|off|toggle|status]' >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]] || exit 2
+graph=$(pw-dump 2>/dev/null) || fail "Cannot query PipeWire"
+card=$(jq -ce '[.[] | select((.info.props."device.name" // "") | startswith("bluez_card."))] | if length == 1 then .[0] else empty end' <<<"$graph") || fail "Connect exactly one Bluetooth audio device"
+id=$(jq -er '.id' <<<"$card") || fail "Bluetooth card unavailable"
+current=$(jq -er '.info.params.Profile[0].name' <<<"$card") || fail "Current profile unavailable"
+case "$action" in
+    status)
+        printf 'Card: %s\nProfile: %s\n' "$(jq -r '.info.props."device.name"' <<<"$card")" "$current"
+        exit 0 ;;
+    handsfree|hfp|mic) target=headset-head-unit ;;
+    hifi|a2dp|off|stereo) target=a2dp-sink ;;
+    toggle) if [[ "$current" == headset-head-unit* ]]; then target=a2dp-sink; else target=headset-head-unit; fi ;;
+esac
+if [[ "$current" == "$target" || "$current" == "$target"-* ]]; then
+    printf 'Profile already active: %s\n' "$current"
+    exit 0
+fi
+# Prefer the policy-selected generic profile; fall back to an available
+# explicit codec only if the generic profile does not exist.
+profile=$(jq -ce --arg target "$target" '
+    [.info.params.EnumProfile[]? | select(.available == "yes" and
+        (.name == $target or (.name | startswith($target + "-"))))]
+    | sort_by(if .name == $target then 0 else 1 end)
+    | .[0] // empty' <<<"$card") || fail "Profile $target unavailable; audio unchanged"
+index=$(jq -er '.index' <<<"$profile") || fail "Profile index unavailable"
+name=$(jq -er '.name' <<<"$profile") || fail "Profile name unavailable"
+wpctl set-profile "$id" "$index" 2>/dev/null || fail "Profile switch rejected"
+actual=
+for _ in {1..10}; do
+    actual=$(pw-dump 2>/dev/null | jq -r --argjson id "$id" '.[] | select(.id == $id) | .info.params.Profile[0].name // ""' 2>/dev/null) || actual=
+    [[ "$actual" == "$name" ]] && break
+    sleep 0.1
+done
+[[ "$actual" == "$name" ]] || fail "Could not verify profile switch"
+printf 'Profile: %s; default microphone unchanged.\n' "$actual"
+notify-send -t 2500 "Bluetooth Audio" "Profile: $actual. Default microphone unchanged." 2>/dev/null || true

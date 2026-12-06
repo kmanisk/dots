@@ -20,10 +20,6 @@ fi
 read -r W H < <(swaymsg -t get_outputs | jq -r '.[] | select(.name=="eDP-1") | "\(.current_mode.width) \(.current_mode.height)"')
 swaymsg output "$HEADLESS_OUT" resolution "${W}x${H}" position "$W" 0
 
-# 3. Proactively isolate Meetingly onto physical panel eDP-1 before moving workspaces
-swaymsg '[app_id="(?i)^meetingly.*"] move to output eDP-1' 2>/dev/null || true
-swaymsg '[class="(?i)^meetingly.*"] move to output eDP-1' 2>/dev/null || true
-
 # 4. Move target workspace (Workspace 2: Brave, editor, terminal) to the headless display
 swaymsg "[workspace=${TARGET_WS}] move workspace to output $HEADLESS_OUT"
 
@@ -40,14 +36,10 @@ for _ in $(seq 1 30); do
     sleep 0.1
 done
 
-# 7. Re-verify Meetingly remains exclusively on eDP-1
-swaymsg '[app_id="(?i)^meetingly.*"] move to output eDP-1' 2>/dev/null || true
-swaymsg '[class="(?i)^meetingly.*"] move to output eDP-1' 2>/dev/null || true
-
 # 8. Return keyboard and window focus to Workspace 2 so typing and new windows route to HEADLESS-OUT
 swaymsg "[workspace=${TARGET_WS}] focus"
 
 # 9. Display notification (synchronous replace ID for Mako)
 notify-send -a "Presentation Mode" -u normal -t 4000 -r 8899 -i video-display \
     "Presentation Mode: ON" \
-    "Sharing Target: ${HEADLESS_OUT} (Workspace ${TARGET_WS})\nMeetingly AI overlay cloaked"
+    "Sharing Target: ${HEADLESS_OUT} (Workspace ${TARGET_WS})"

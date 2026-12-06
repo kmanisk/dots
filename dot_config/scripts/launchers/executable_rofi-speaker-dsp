@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# On-demand Foto speaker menu. Never changes the physical output.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+spk="$HOME/.local/bin/spk"
+[[ -x "$spk" ]] || { notify-send -u critical "Speaker DSP" "spk unavailable"; exit 1; }
+summary=$("$spk" menu-state) || exit 1
+IFS='|' read -r active enabled route <<<"$summary"
+ids=(tuned custom dynamic music balanced experimental)
+labels=("Tuned (Focused & Natural)" "Custom 2 (Dolby Access)" "Dynamic (DAX3 Default)" "Music (DAX3 Audiophile)" "Balanced (Linux)" "Experimental (Harmonic Bass)")
+index=0
+valid_profile=false
+for i in "${!ids[@]}"; do if [[ "${ids[$i]}" == "$active" ]]; then index=$i; valid_profile=true; fi; done
+if [[ "$valid_profile" != true || "$enabled" == unknown ]]; then
+    prompt="Speaker DSP state unavailable"
+    options=("Run spk status for details")
+    index=0
+    interactive=false
+else
+interactive=true
+case "${route%%:*}" in
+    speaker)
+        if [[ "$enabled" == true ]]; then
+            prompt="Speakers | DSP preference on"
+            toggle="Bypass speaker DSP"
+        else
+            prompt="Speakers | DSP preference off"
+            toggle="Enable speaker DSP"
+        fi
+        options=("${labels[@]}" "$toggle")
+        ;;
+    headphones) prompt="Wired headphones | speaker controls locked"; options=("Saved speaker preset: ${labels[$index]}" "Switch to speakers to change"); index=0 ;;
+    bluetooth) prompt="Bluetooth | speaker controls locked"; options=("Saved speaker preset: ${labels[$index]}" "Switch to speakers to change"); index=0 ;;
+    *) prompt="Speaker DSP unavailable"; options=("Saved speaker preset: ${labels[$index]}" "Switch to speakers to change"); index=0 ;;
+esac
+fi
+if chosen=$(printf '%s\n' "${options[@]}" | "$HOME/.local/bin/foto-menu" --dmenu --only-match --no-sort --minimal-lines --prompt "$prompt > " --width 55 --select-index "$index"); then
+    [[ "$interactive" == true && "${route%%:*}" == speaker ]] || exit 0
+    # Selecting the configured preset is always a no-op.
+    [[ "$chosen" != "${labels[$index]}" ]] || exit 0
+    # Recheck one coherent snapshot only after a selection.
+    current=$("$spk" menu-summary) || exit 1
+    IFS='|' read -r new_active new_enabled actual _ _ new_route <<<"$current"
+    [[ "$new_route" == "$route" ]] || { notify-send "Speaker DSP" "Output changed; reopen menu"; exit 0; }
+    [[ "$new_active|$new_enabled" == "$active|$enabled" ]] || { notify-send "Speaker DSP" "DSP state changed; reopen menu"; exit 0; }
+    [[ "$actual" != unknown && "$actual" != unavailable ]] || { notify-send "Speaker DSP" "Live filter state unavailable; run spk status"; exit 1; }
+    if [[ "$chosen" == "$toggle" ]]; then
+        if [[ "$enabled" == true ]]; then "$spk" off; else "$spk" on; fi
+        exit
+    fi
+    for i in "${!labels[@]}"; do
+        if [[ "$chosen" == "${labels[$i]}" ]]; then
+            [[ "${ids[$i]}" != "$active" ]] || exit 0
+            if ! "$spk" "${ids[$i]}"; then
+                notify-send -u critical "Speaker DSP" "Could not apply preset"
+                exit 1
+            fi
+            exit 0
+        fi
+    done
+else
+    rc=$?
+    [[ $rc == 1 || $rc == 130 ]] && exit 0
+    notify-send -u critical "Speaker DSP" "Menu failed ($rc)"
+    exit "$rc"
+fi

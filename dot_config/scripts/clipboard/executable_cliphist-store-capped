@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# cliphist-store-capped: size-guarded store shim for the cliphist watcher.
+# - Stores up to 10MB payloads (handles large LLM prompts, code diffs, logs).
+# - Clipboard history only; never enqueue screenshots.
+# ==============================================================================
+export PATH="$HOME/.local/bin:$PATH"
+
+MAX_BYTES=$((10 * 1024 * 1024))
+
+tmp=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/cliphist-store.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+
+# Read at most limit + 1 bytes; do not spool an arbitrarily large selection.
+head -c "$((MAX_BYTES + 1))" > "$tmp" || exit 1
+size=$(stat -c %s "$tmp" 2>/dev/null) || exit 1
+
+[ "$size" -gt 0 ] || exit 0
+[ "$size" -le "$MAX_BYTES" ] || exit 0
+
+cliphist store < "$tmp"

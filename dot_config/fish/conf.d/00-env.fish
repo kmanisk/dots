@@ -10,8 +10,8 @@ set -gx VISUAL nvim
 set -gx TERMINAL footclient
 
 # Ensure user binaries are prioritized in PATH
-fish_add_path -m ~/.local/bin
-test -d "$HOME/.cargo/bin" && fish_add_path -m "$HOME/.cargo/bin"
+fish_add_path --path --move "$HOME/.local/bin"
+test -d "$HOME/.cargo/bin" && fish_add_path --path --move "$HOME/.cargo/bin"
 
 # Cursor Style: Line / Beam cursor instead of block
 set -g fish_cursor_default line
@@ -28,3 +28,6 @@ end
 set -gx LS_COLORS (string replace -r 'ow=[0-9;]*' 'ow=01;34' "$LS_COLORS")
 set -gx LS_COLORS (string replace -r 'tw=[0-9;]*' 'tw=01;34' "$LS_COLORS")
 set -gx LS_COLORS (string replace -r 'st=[0-9;]*' 'st=01;34' "$LS_COLORS")
+
+# Optional colour replacements may report no match; sourcing is successful.
+return 0

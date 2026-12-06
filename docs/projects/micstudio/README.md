@@ -77,6 +77,6 @@ micstudio status
 
 - [Upstream Repository README](./source-README.md)
 - [MicStudio Architecture & Pipeline Specification](./architecture.md)
-- [PipeWire Unified Architecture Documentation](file:///home/onyx/docs/audio/AUDIO_ARCHITECTURE.md)
-- [Audio Stack Status](file:///home/onyx/docs/system/audio-stack-status.md)
+- [PipeWire Unified Architecture Documentation](../../audio/AUDIO_ARCHITECTURE.md)
+- [Audio Stack Status](../../audio/pipewire/audio-stack-status.md)
 - [Source Code Directory](file:///home/onyx/micstudio)

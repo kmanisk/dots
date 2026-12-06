@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Toggle Bluetooth Headset Mode: Hi-Fi Stereo (AAC) <-> Headset Mic (mSBC)
+# ==============================================================================
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+fail() {
+    printf 'toggle-headset-mic: %s\n' "$1" >&2
+    notify-send -u low -t 2500 -i dialog-warning "Headset Mode" "$1" 2>/dev/null || true
+    exit 1
+}
+
+GRAPH=$(pw-dump Device 2>/dev/null) || fail "Cannot query PipeWire"
+CARD=$(jq -ce '[.[] | select((.info.props."device.name" // "") | startswith("bluez_card."))] | if length == 1 then .[0] else empty end' <<< "$GRAPH") || fail "Connect exactly one Bluetooth audio device"
+CARD_ID=$(jq -er '.id' <<< "$CARD") || fail "Bluetooth card unavailable"
+
+CURRENT_PROFILE=$(jq -er '.info.params.Profile[0].name' <<< "$CARD") || fail "Current Bluetooth profile unavailable"
+
+if [[ "$CURRENT_PROFILE" == "headset-head-unit"* ]]; then
+    # Currently in Headset Mic mode -> switch to Hi-Fi Stereo (AAC)
+    TARGET=a2dp-sink
+else
+    # Currently in Stereo -> switch to Headset Mic (mSBC Wideband Speech)
+    TARGET=headset-head-unit
+fi
+
+INDEX=$(jq -er --arg target "$TARGET" '[.info.params.EnumProfile[]? | select(.name == $target and .available == "yes") | .index] | if length == 1 then .[0] else empty end' <<< "$CARD") || fail "Profile $TARGET unavailable (Bluetooth policy or device); audio unchanged"
+wpctl set-profile "$CARD_ID" "$INDEX" 2>/dev/null || fail "Profile switch rejected"
+for _ in {1..10}; do
+    ACTUAL=$(pw-dump "$CARD_ID" 2>/dev/null | jq -r --argjson id "$CARD_ID" '.[] | select(.id == $id) | .info.params.Profile[0].name // ""' 2>/dev/null) || ACTUAL=
+    [[ "$ACTUAL" == "$TARGET" ]] && break
+    sleep 0.1
+done
+[[ "$ACTUAL" == "$TARGET" ]] || fail "Could not verify profile switch"
+# Preserve the existing default-source policy (including the MicStudio graph).
+notify-send -t 2500 -i audio-headphones "Bluetooth Audio" "Profile: $ACTUAL. Default microphone unchanged." 2>/dev/null || true

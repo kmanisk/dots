@@ -1,6 +1,6 @@
-function fcd --description "Fuzzy find directory with preview and cd"
-    set -l dir (find . -maxdepth 4 -type d -not -path '*/.*' 2>/dev/null | fzf --preview 'lsd -la {} 2>/dev/null || ls -la {}' --height 40% --border)
-    if test -n "$dir"
-        cd "$dir"
-    end
+function fcd --description 'Fuzzy find directory with bounded preview and cd'
+    set -l dir (__fish_picker_paths d | command fzf --read0 --print0 --no-multi --height 40% --border         --preview 'timeout 0.5s ls -1AU --color=never -- {} | head -n 80' | string split0)
+    test (count $dir) -eq 1; or return
+    test -d "$dir[1]"; or return
+    cd -- "$dir[1]"
 end

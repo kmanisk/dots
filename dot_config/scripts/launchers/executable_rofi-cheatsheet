@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# rofi-cheatsheet: Interactive Keybinding & Shortcut Cheatsheet
+# Searchable quick-reference modal for Sway, xremap, clipboard, and screenshots.
+# ==============================================================================
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$PATH"
+
+THEME="$HOME/.config/rofi/cheatsheet-menu.rasi"
+
+entries=(
+    "Win + Alt + E        Emoji picker (copy):~/.local/bin/emoji-picker"
+    "Win + V              Clipboard manager / search:~/.local/bin/clipboard-menu"
+    "Caps + c             Clipboard manager:~/.local/bin/clipboard-menu"
+    "Caps + .             Paste (Ctrl+V):true"
+    "Caps + Space         Fullscreen clipboard + temporary buffer:~/.local/bin/screenshot-fullscreen --clipboard-only"
+    "Caps + Enter         Save fullscreen screenshot (not buffered):~/.local/bin/screenshot-fullscreen"
+    "Caps + s             Save region screenshot:~/.local/bin/screenshot-region --save"
+    "Caps + 8             GPU Screen Recorder overlay:~/.local/bin/gsr-overlay-toggle"
+    "Caps + 9             Start/stop GPU recording:gsr-ui-cli toggle-record"
+    "Caps + w             Process picker:~/.local/bin/rofi-pkill"
+    "Caps + q             Graceful window close:true"
+    "Caps + BackSpace     Force kill focused window:true"
+    "Caps + h/j/k/l       Arrow navigation:true"
+    "Caps + o/p           Word navigation:true"
+    "Caps + Alt/Ctrl+j/k  Scroll down/up:true"
+    "Alt + Ctrl+j/k       Scroll down/up:true"
+    "Caps + 1..7, 0, -, = F1-F7, F10-F12:true"
+    "Caps + [ / '         Brightness up/down:true"
+    "Caps + ] / backslash Volume up/down:true"
+    "Caps + x/z           Vibrance up/down:true"
+    "Caps + e             Steam in background:~/.local/bin/steam-workspace"
+    "Caps + Shift + Space Toggle Caps+Space queue on/off:~/.local/bin/screenshot-buffer toggle"
+    "Caps + v             View current clipboard image in imv:~/.local/bin/clipboard-view"
+    "Win + Alt + L        Blank screen (keep workloads running):~/.local/bin/screen-black"
+    "Win + Alt + D        BridgeDev monitor:~/.local/bin/scratch-toggle dc"
+    "Win + Ctrl + I       Toggle Keep-Awake (prevent screen sleep & lock):~/.local/bin/keep-awake toggle"
+    "Win + Alt + S        Snip region to clipboard only:~/.local/bin/screenshot-buffer snip"
+    "Win + Alt + V        Screenshot buffer picker / multi-select:~/.local/bin/screenshot-buffer menu"
+    "Win + Alt + Shift + V Paste stitched screenshots:~/.local/bin/screenshot-buffer stitch"
+    "Win + Alt + X        Clear screenshot buffer queue:~/.local/bin/screenshot-buffer clear"
+    "Win + Alt + A        Toggle Caps+Space queue:~/.local/bin/screenshot-buffer toggle"
+    "L (Shift + L)        MPV: Loop current video:true"
+    "Ctrl + L             MPV: Loop entire playlist infinitely:true"
+    "Win + Shift + S      OCR text snip from screen region:~/.local/bin/ocr-snip"
+    "Win + S              Save region screenshot + clipboard:~/.local/bin/screenshot-region"
+    "Caps + Tab           Start Windows or toggle workspace 5:~/.local/bin/win-focus-toggle"
+    "Alt + Shift + W      Windows management menu:~/.local/bin/rofi-windows"
+    "Win + Enter          Unified system command palette:~/.local/bin/system-palette"
+    "Win + ?              Open this cheatsheet:~/.local/bin/rofi-cheatsheet"
+)
+
+display_lines=""
+for item in "${entries[@]}"; do
+    line="${item%%:*}"
+    display_lines+="${line}"$'\n'
+done
+
+chosen=$(printf "%s" "$display_lines" | "$HOME/.local/bin/foto-menu" --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "Cheatsheet ❯ " --width 70 --mesg "Enter: Run available action | Esc: Close" || true)
+
+[ -z "$chosen" ] && exit 0
+
+for item in "${entries[@]}"; do
+    line="${item%%:*}"
+    action="${item#*:}"
+    if [ "$line" = "$chosen" ]; then
+        eval "$action" &
+        break
+    fi
+done

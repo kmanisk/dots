@@ -193,7 +193,7 @@
       "warning": "#cc7833"
     }
   },
-  "display_name": "All Hallow's Eve",
+  "display_name": "All Hallows Eve theme for",
   "name": "all-hallows-eve",
   "palette": {
     "accent": "#ffffff",
@@ -240,10 +240,9 @@
     "author": "guilhermetk",
     "branch": "master",
     "commit": "21aa0f7d354aabe7b278117144773a07708db942",
-    "imported_at": "2026-11-01T01:58:55.350548",
+    "imported_at": "2026-11-02T23:23:04.533122",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/guilhermetk/omarchy-all-hallows-eve-theme"
   },
   "type": "dark"

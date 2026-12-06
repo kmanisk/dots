@@ -27,7 +27,7 @@ Two major feature implementations and architectural pull requests have been cont
 ### PR #318: Bounded Sixel Previews and Album Rendering
 - **Upstream PR:** [#318: feat: add Sixel previews with bounded terminal rendering](https://github.com/sorokin-vladimir/tele/pull/318)
 - **Status:** Open (5 tasks completed, mergeable)
-- **Architecture Document:** [`pr-318-sixel.md`](./pr-318-sixel.md) (or [`docs/system/tele-sixel.md`](file:///home/onyx/docs/system/tele-sixel.md))
+- **Architecture Document:** [`pr-318-sixel.md`](./pr-318-sixel.md) (or [`docs/system/tele-sixel.md`](../../system/tele-sixel.md))
 - **Key Capabilities:**
   - High-performance inline Sixel image decoding and rendering.
   - 2-column album grid layout with dynamic badge cropping and cell-boundary clipping.

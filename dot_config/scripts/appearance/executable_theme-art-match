@@ -1,0 +1,3 @@
+#!/bin/sh
+# Compatibility name for the unified local wallpaper index.
+exec "$HOME/.local/bin/theme-wallpaper-match" "$@"

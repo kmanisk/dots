@@ -1,0 +1,273 @@
+#!/bin/sh
+# scratch-toggle <term|notes|spotify>
+# Toggle a scratchpad dropdown by name. If its window doesn't exist
+# (closed/crashed), spawn it first -- the i3 for_window rule auto-hides it
+# into the scratchpad, then it is shown. Keys never go silently dead.
+#
+# First-press race fix: after spawning, wait until the window is actually
+# HIDDEN in the scratchpad before issuing `show`. Showing a still-visible
+# fresh window would re-hide it (launch, blink, gone).
+#
+# Spawn commands live here (not in the i3 bindsym line) because i3's command
+# parser treats commas as command separators, which breaks
+# `alacritty --class Alacritty,<instance>` when passed through a binding.
+set -u
+
+mode="${1:?usage: scratch-toggle <term|notes|spotify|dc>}"
+
+# Scratchpad font sizes (pt). Overrides foot.ini's global size=16.6.
+# The Ctrl+Space terminal gets its own smaller size so it fits more output;
+# notes keeps the larger reading size (17 pt); dc uses a tuned monitor size (15 pt).
+# Requires respawning the footclient: hiding and re-showing does not reload the font.
+SCRATCH_FONT_SIZE="${SCRATCH_FONT_SIZE:-17}"
+SCRATCH_TERM_FONT_SIZE="${SCRATCH_TERM_FONT_SIZE:-16}"
+SCRATCH_DC_FONT_SIZE="${SCRATCH_DC_FONT_SIZE:-15}"
+SCRATCH_FONT="Iosevka Nerd Font Mono:size=${SCRATCH_FONT_SIZE}:style=Regular"
+SCRATCH_TERM_FONT="Iosevka Nerd Font Mono:size=${SCRATCH_TERM_FONT_SIZE}:style=Regular"
+SCRATCH_DC_FONT="Iosevka Nerd Font Mono:size=${SCRATCH_DC_FONT_SIZE}:style=Regular"
+SCRATCH_SCALE_PCT="${SCRATCH_SCALE_PCT:-90}"
+
+case "$mode" in
+    # CANONICAL SCRATCHPAD GEOMETRY (single source of truth).
+    # These MUST match the for_window rules in sway config:
+    #   term 1700x1050 | notes 1700x1050 | spotify 1700x1050 | dc 1500x950.
+    # Order on show is always: resize set W H, then move position center.
+    dc|commander|coder|local-coder|bridge|bridge-dev)
+        instance="dc-term"
+        spawn="footclient --app-id=dc-term --title=\"BridgeDev Activity Monitor\" -o font=\"${SCRATCH_DC_FONT}\" -o include=${HOME}/.config/foot/foot-colors.ini ~/.local/bin/bridge-dev-monitor 2>>/tmp/dc-term-err.log"
+        geom="1500 950"
+        ;;
+    term)
+        instance="scratch-term"
+        spawn="footclient --app-id=scratch-term --title=scratch-term -o font=\"${SCRATCH_TERM_FONT}\" -o selection-target=both -o mouse-bindings.primary-paste=none -o mouse-bindings.clipboard-paste=BTN_MIDDLE -o mouse-bindings.font-increase=none -o mouse-bindings.font-decrease=none -o mouse-bindings.scrollback-up-mouse=\"BTN_WHEEL_BACK Control+Mod1+BTN_WHEEL_BACK Mod1+Control+BTN_WHEEL_BACK Control+BTN_WHEEL_BACK Mod1+BTN_WHEEL_BACK Mod4+BTN_WHEEL_BACK Control+Mod4+BTN_WHEEL_BACK\" -o mouse-bindings.scrollback-down-mouse=\"BTN_WHEEL_FORWARD Control+Mod1+BTN_WHEEL_FORWARD Mod1+Control+BTN_WHEEL_FORWARD Control+BTN_WHEEL_FORWARD Mod1+BTN_WHEEL_FORWARD Mod4+BTN_WHEEL_FORWARD Control+Mod4+BTN_WHEEL_FORWARD\" -o locked-title=yes -o include=${HOME}/.config/foot/foot-colors.ini 2>>/tmp/scratch-term-err.log"
+        geom="1700 1050"
+        ;;
+    notes)
+        instance="scratch-notes"
+        spawn="footclient --app-id=scratch-notes --title=scratch-notes -o font=\"${SCRATCH_FONT}\" -o selection-target=both -o mouse-bindings.primary-paste=none -o mouse-bindings.clipboard-paste=BTN_MIDDLE -o mouse-bindings.font-increase=none -o mouse-bindings.font-decrease=none -o mouse-bindings.scrollback-up-mouse=\"BTN_WHEEL_BACK Control+Mod1+BTN_WHEEL_BACK Mod1+Control+BTN_WHEEL_BACK Control+BTN_WHEEL_BACK Mod1+BTN_WHEEL_BACK Mod4+BTN_WHEEL_BACK Control+Mod4+BTN_WHEEL_BACK\" -o mouse-bindings.scrollback-down-mouse=\"BTN_WHEEL_FORWARD Control+Mod1+BTN_WHEEL_FORWARD Mod1+Control+BTN_WHEEL_FORWARD Control+BTN_WHEEL_FORWARD Mod1+BTN_WHEEL_FORWARD Mod4+BTN_WHEEL_FORWARD Control+Mod4+BTN_WHEEL_FORWARD\" -o locked-title=yes -o include=${HOME}/.config/foot/foot-colors.ini nvim $HOME/notes.md 2>>/tmp/scratch-notes-err.log"
+        geom="1700 1050"
+        ;;
+    files|file|thunar)
+        instance="scratch-files"
+        spawn="thunar --name scratch-files ${HOME} 2>>/tmp/scratch-files-err.log"
+        geom="1180 720"
+        ;;
+    spotify)
+        instance="spotify"
+        spawn="spotify"
+        geom="1700 1050"
+        ;;
+    *)
+        echo "unknown mode: $mode" >&2
+        exit 1
+        ;;
+esac
+
+# Scale-aware geometry: Sway reports logical pixels after output scale, so a
+# fixed 1700x1050 overflows a 1476x923 desktop at 1.30x. Cap the scratchpad to
+# SCRATCH_SCALE_PCT (default 90%) of the active output so it stays centered and
+# provides full horizontal width for multi-column TUIs (btop memory/disks).
+if command -v swaymsg >/dev/null 2>&1; then
+    out_size=$(swaymsg -t get_outputs -r 2>/dev/null | python3 -c '
+import json, sys
+try:
+    outs = [o for o in json.load(sys.stdin) if o.get("active")]
+except Exception:
+    sys.exit(0)
+if not outs:
+    sys.exit(0)
+rect = outs[0].get("rect", {})
+w, h = rect.get("width", 0), rect.get("height", 0)
+if w > 0 and h > 0:
+    print(w, h)
+' 2>/dev/null)
+    if [ -n "$out_size" ]; then
+        set -- $out_size
+        max_w=$(( $1 * SCRATCH_SCALE_PCT / 100 ))
+        max_h=$(( $2 * SCRATCH_SCALE_PCT / 100 ))
+        want_w=${geom% *}
+        want_h=${geom#* }
+        [ "$want_w" -gt "$max_w" ] && want_w=$max_w
+        [ "$want_h" -gt "$max_h" ] && want_h=$max_h
+        geom="$want_w $want_h"
+    fi
+fi
+
+IPC_CMD="i3-msg"
+if [ -n "${SWAYSOCK:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    IPC_CMD="swaymsg"
+fi
+
+# Workspace 4 & Game Guard:
+# Scratchpad must never open on Workspace 4 (gaming workspace) or while a game window is focused.
+# Scratchpad is allowed on all other workspaces (including Workspace 3 - Steam, and empty workspaces).
+if $IPC_CMD -t get_tree 2>/dev/null | python3 -c '
+import json, sys
+pats = ("steam_app_", "cs2", "gamescope", "eldenring", "steam_proton",
+        "farcry3", "gtaiv")
+try:
+    tree = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+
+def find_focused_info(node, current_ws=None):
+    if node.get("type") == "workspace":
+        current_ws = node.get("name")
+    if node.get("focused"):
+        return current_ws, node
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        res = find_focused_info(child, current_ws)
+        if res is not None:
+            return res
+    return None
+
+res = find_focused_info(tree)
+focused_ws, focused = res if res is not None else (None, None)
+
+# Block in Workspace 4 (Gaming)
+if focused_ws == "4" or (focused_ws and str(focused_ws).startswith("4")):
+    sys.exit(0)
+
+# Block if focused on a game window
+if isinstance(focused, dict) and focused.get("type") in ("con", "floating_con"):
+    wp = focused.get("window_properties") or {}
+    hay = " ".join((focused.get("app_id") or "", wp.get("class") or "",
+                    wp.get("instance") or "")).lower()
+    if any(p in hay for p in pats):
+        sys.exit(0)
+
+sys.exit(1)
+'; then
+    exit 0
+fi
+
+# Reports where the window is: missing | visible | hidden (scratchpad or other workspace).
+win_state() {
+    $IPC_CMD -t get_tree 2>/dev/null | python3 -c '
+import json, sys
+inst = sys.argv[1]
+try:
+    tree = json.load(sys.stdin)
+except Exception:
+    print("missing")
+    sys.exit(0)
+
+def find_focused_ws(n, cur_ws=None):
+    if n.get("type") == "workspace":
+        cur_ws = n.get("name")
+    if n.get("focused"):
+        return cur_ws
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        res = find_focused_ws(c, cur_ws)
+        if res is not None:
+            return res
+    return None
+
+focused_ws = find_focused_ws(tree)
+
+result = ["missing"]
+def walk(n, current_ws, in_scratch):
+    if result[0] != "missing":
+        return
+    name = n.get("name") or ""
+    if n.get("type") == "workspace":
+        current_ws = name
+        if name in ("__i3", "__i3_scratch"):
+            in_scratch = True
+    wp = n.get("window_properties") or {}
+    app_id = n.get("app_id") or ""
+    cls = wp.get("class") or n.get("class") or ""
+    cur_inst = wp.get("instance") or ""
+
+    if cur_inst == inst or app_id == inst or cls.lower() == inst.lower():
+        if in_scratch or (focused_ws and current_ws != focused_ws):
+            result[0] = "hidden"
+        elif n.get("focused"):
+            result[0] = "focused"
+        else:
+            result[0] = "visible"
+        return
+
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        walk(c, current_ws, in_scratch)
+
+walk(tree, None, False)
+print(result[0])
+' "$instance"
+}
+
+show_it() {
+    cur_state="$(win_state)"
+    if [ "$cur_state" = "focused" ] || [ "$cur_state" = "visible" ]; then
+        if [ "$IPC_CMD" = "swaymsg" ]; then
+            swaymsg "[app_id=\"$instance\"] move scratchpad" >/dev/null 2>&1 || \
+            swaymsg "[class=\"(?i)$instance\"] move scratchpad" >/dev/null 2>&1 || \
+            swaymsg "[instance=\"$instance\"] move scratchpad" >/dev/null 2>&1
+        else
+            i3-msg "[instance=\"$instance\"] move scratchpad" >/dev/null 2>&1 || \
+            i3-msg "[class=\"(?i)$instance\"] move scratchpad" >/dev/null 2>&1
+        fi
+        return
+    fi
+
+    if [ "$IPC_CMD" = "swaymsg" ]; then
+        swaymsg "[app_id=\"$instance\"] scratchpad show" >/dev/null 2>&1 || \
+        swaymsg "[class=\"(?i)$instance\"] scratchpad show" >/dev/null 2>&1 || \
+        swaymsg "[instance=\"$instance\"] scratchpad show" >/dev/null 2>&1
+        # Enforce border pixel 2, geometry, and focus on show. For Thunar, only resize the main window, leaving child dialogs at native size.
+        # shellcheck disable=SC2086
+        if [ "$instance" = "scratch-files" ]; then
+            swaymsg "[app_id=\"$instance\" title=\" - Thunar$\"] border pixel 2, resize set $geom, move position center, focus" >/dev/null 2>&1 || \
+            swaymsg "[instance=\"$instance\" title=\" - Thunar$\"] border pixel 2, resize set $geom, move position center, focus" >/dev/null 2>&1
+        else
+            swaymsg "[app_id=\"$instance\"] border pixel 2, resize set $geom, move position center, focus" >/dev/null 2>&1 || \
+            swaymsg "[class=\"(?i)$instance\"] border pixel 2, resize set $geom, move position center, focus" >/dev/null 2>&1 || \
+            swaymsg "[instance=\"$instance\"] border pixel 2, resize set $geom, move position center, focus" >/dev/null 2>&1
+        fi
+    else
+        i3-msg "[instance=\"$instance\"] scratchpad show" >/dev/null 2>&1 || \
+        i3-msg "[class=\"(?i)$instance\"] scratchpad show" >/dev/null 2>&1
+    fi
+}
+
+# True only when the scratchpad application itself is running.
+# A bare `pgrep -f "$instance"` also matches unrelated processes that merely
+# mention the name on their command line (editors, agents, grep), which made
+# the keybind silently do nothing instead of spawning a fresh window.
+app_running() {
+    pgrep -x "$instance" >/dev/null 2>&1 && return 0
+    for pid in $(pgrep -x footclient 2>/dev/null); do
+        tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null \
+            | grep -qx -- "--app-id=$instance" && return 0
+    done
+    for pid in $(pgrep -x thunar 2>/dev/null); do
+        tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null \
+            | grep -qx -- "--name=$instance" && return 0
+        tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null \
+            | grep -q -- "$instance" && return 0
+    done
+    return 1
+}
+
+# Fast-path: if window process is already running, toggle instantly (<3ms)
+if app_running; then
+    if [ "${SCRATCH_DEBUG:-0}" = "1" ]; then
+        echo "$(date '+%T') toggle $mode state_before=$(win_state)" >> /tmp/scratch-toggle.log 2>&1
+    fi
+    show_it
+    if [ "${SCRATCH_DEBUG:-0}" = "1" ]; then
+        echo "$(date '+%T') toggle $mode state_after=$(win_state)" >> /tmp/scratch-toggle.log 2>&1
+        tail -n 30 /tmp/scratch-toggle.log > /tmp/scratch-toggle.log.tmp 2>/dev/null && mv /tmp/scratch-toggle.log.tmp /tmp/scratch-toggle.log 2>/dev/null
+    fi
+    exit 0
+fi
+
+# Fallback path: process missing or crashed. Spawn and poll fast (50ms intervals)
+setsid sh -c "$spawn" </dev/null >/dev/null 2>&1 &
+state="missing"
+for _ in $(seq 1 20); do
+    state="$(win_state)"
+    [ "$state" = "hidden" ] && break
+    sleep 0.05
+done
+[ "$state" = "hidden" ] && show_it

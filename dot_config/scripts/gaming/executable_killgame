@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Emergency game teardown. Identify gaming ownership, not command-line substrings.
+
+A dead thread-group leader can coexist with live Wine/Vulkan workers. Inspect
+surviving tasks and signal the TGID through a pidfd, never an individual TID.
+"""
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+
+UID = os.getuid()
+HOME = Path.home()
+PROC = Path('/proc')
+STEAM = (HOME / '.local/share/Steam', HOME / '.steam/steam')
+LIBRARIES = STEAM + (Path('/mnt/Games/SteamLibrary'), Path('/mnt/games/SteamLibrary'))
+GAME_ROOTS = tuple(p / 'steamapps/common' for p in LIBRARIES) + (Path('/mnt/Games/NonSteamGames'), Path('/mnt/games/NonSteamGames'))
+PREFIX_ROOTS = tuple(p / 'steamapps/compatdata' for p in LIBRARIES) + (HOME / '.local/share/legendary/compatdata',)
+LAUNCHERS = {'nonsteam-run', 'eldenring-lsfg', 'eldenring-launch-inner', 'epic-launch', 'cs2-launch-wayland'}
+STEAM_NAMES = {'steam', 'steamwebhelper'}
+NATIVE_NAMES = {'cs2', 'dota2'}
+
+
+def text(path):
+    try:
+        return path.read_text(errors='replace')
+    except OSError:
+        return ''
+
+
+def link(path):
+    try:
+        return os.readlink(path)
+    except OSError:
+        return ''
+
+
+def nul(path):
+    try:
+        return [os.fsdecode(x) for x in path.read_bytes().split(b'\0') if x]
+    except OSError:
+        return []
+
+
+def under(value, roots):
+    if not value or not value.startswith('/'):
+        return False
+    value = os.path.normpath(value.removesuffix(' (deleted)'))
+    return any(value.startswith(str(root) + '/') for root in roots)
+
+
+def proc_stat(path):
+    raw = text(path / 'stat')
+    if not raw:
+        return None
+    try:
+        fields = raw[raw.rindex(')') + 2:].split()
+        return fields[0], int(fields[1]), int(fields[17]), int(fields[19])
+    except (IndexError, ValueError):
+        return None
+
+
+def owned(path):
+    try:
+        return path.stat().st_uid == UID
+    except OSError:
+        return False
+
+
+def task_evidence(task):
+    env = dict(s.split('=', 1) for s in nul(task / 'environ') if '=' in s)
+    exe = link(task / 'exe')
+    cwd = link(task / 'cwd')
+    comm = text(task / 'comm').strip()
+    argv = nul(task / 'cmdline')
+    # Leave Bash launchers alive to run their own EXIT traps (scale, VRR, power).
+    # They normally exit when Proton terminates; no compositor reload is needed.
+    if any(arg in (str(HOME / '.local/bin' / name),
+                   str(HOME / '.config/scripts/gaming' / name), name)
+           for arg in argv[:3] for name in LAUNCHERS):
+        if Path(exe).name in {'bash', 'sh', 'fish', 'dash'}:
+            return None
+    if comm in STEAM_NAMES and under(exe, STEAM):
+        return 'Steam client'
+    for key in ('STEAM_COMPAT_DATA_PATH', 'WINEPREFIX'):
+        if under(env.get(key, ''), PREFIX_ROOTS):
+            return 'gaming compatibility prefix'
+    # Support explicitly selected custom Proton prefixes when the actual
+    # executable/cwd and runtime identify a game, not arbitrary Wine sessions.
+    wine = Path(exe).name.startswith(('wine', 'wineserver'))
+    steam_app = env.get('SteamAppId', '')
+    if under(exe, GAME_ROOTS):
+        if comm in NATIVE_NAMES or steam_app.isdecimal() and int(steam_app) > 0 or exe.lower().endswith('.exe'):
+            return 'game executable'
+    if wine and (under(cwd, GAME_ROOTS) or under(cwd, PREFIX_ROOTS)):
+        return 'Wine game directory'
+    return None
+
+
+def identify(pid):
+    path = PROC / str(pid)
+    if not owned(path):
+        return None
+    before = proc_stat(path)
+    if before is None:
+        return None
+    state, _, threads, start = before
+    if state == 'Z' and threads <= 1:
+        return None
+    reason = None
+    if state != 'Z':
+        reason = task_evidence(path)
+    if not reason and threads > 1:
+        # /proc/PID/{exe,environ,fd} can be unavailable after the leader exits.
+        # Use the surviving task's own /proc entry instead.
+        try:
+            tasks = list((path / 'task').iterdir())
+        except OSError:
+            tasks = []
+        for task in tasks:
+            if task.name == str(pid):
+                continue
+            stat = proc_stat(task)
+            if stat is None or stat[0] == 'Z':
+                continue
+            reason = task_evidence(task)
+            if reason:
+                break
+    after = proc_stat(path)
+    if not reason or after is None or after[3] != start:
+        return None
+    return (pid, start, text(path / 'comm').strip(), reason, after[0], after[2])
+
+
+def ancestors():
+    result = set()
+    pid = os.getpid()
+    while pid > 1 and pid not in result:
+        result.add(pid)
+        stat = proc_stat(PROC / str(pid))
+        if stat is None:
+            break
+        pid = stat[1]
+    return result
+
+
+def discover():
+    excluded = ancestors()
+    return [item for p in PROC.iterdir() if p.name.isdecimal() and int(p.name) not in excluded
+            if (item := identify(int(p.name))) is not None]
+
+
+def active(item):
+    stat = proc_stat(PROC / str(item[0]))
+    return stat is not None and stat[3] == item[1] and (stat[0] != 'Z' or stat[2] > 1)
+
+
+def terminate(item):
+    pid, start, *_ = item
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return
+    try:
+        # Check identity after opening the descriptor, including ownership.
+        stat = proc_stat(PROC / str(pid))
+        if stat is None or stat[3] != start or not owned(PROC / str(pid)):
+            return
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def notify(title, body):
+    try:
+        subprocess.run(['notify-send', '-r', '4241', '-a', 'Game Terminator', '-t', '3000',
+                        '-i', 'application-exit', title, body], timeout=2, check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dry-run', action='store_true', help='list verified targets without sending signals')
+    args = parser.parse_args()
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{UID}')
+    if not runtime.is_dir() or runtime.stat().st_uid != UID:
+        parser.error('no owned runtime directory')
+    with (runtime / 'killgame.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('Game termination already in progress.')
+            return 0
+        targets = discover()
+        for pid, _, name, reason, state, threads in targets:
+            print(f'{pid}: {name} [{state}, {threads} threads] — {reason}')
+        if args.dry_run:
+            print(f'{len(targets)} verified target(s); no signals sent.')
+            return 0
+        if not targets:
+            print('No verified gaming processes found.')
+            notify('Nothing to Kill', 'No verified gaming processes found')
+            return 0
+        if any(t[3] == 'Steam client' for t in targets):
+            try:
+                session = HOME / '.config/sway/session'
+                session.mkdir(parents=True, exist_ok=True)
+                (session / 'steam_was_killed').touch()
+            except OSError as exc:
+                print(f'Warning: Steam session marker: {exc}')
+        errors = []
+        # Kill game workers before Steam; do not kill unrelated Wine prefixes.
+        for item in sorted(targets, key=lambda t: t[3] == 'Steam client'):
+            try:
+                terminate(item)
+            except OSError as exc:
+                errors.append(f'{item[0]}: {exc}')
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and any(active(t) for t in targets):
+            time.sleep(0.1)
+        remaining = discover()
+        if remaining or errors:
+            detail = ', '.join(f'{t[2]} ({t[0]})' for t in remaining) or '; '.join(errors)
+            print(f'Teardown incomplete: {detail}')
+            notify('Game termination incomplete', detail)
+            return 1
+        print(f'Terminated {len(targets)} verified gaming process group(s).')
+        notify('Games terminated', f'{len(targets)} verified process group(s) exited')
+        return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

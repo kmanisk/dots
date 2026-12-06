@@ -204,7 +204,7 @@
       "warning": "#636600"
     }
   },
-  "display_name": "Coffee Latte",
+  "display_name": "Coffee Latte \u2014 an Omarchy",
   "name": "coffee-latte",
   "palette": {
     "accent": "#8e2d53",
@@ -256,10 +256,9 @@
     "author": "megabyte0x",
     "branch": "main",
     "commit": "39d003d9344fe48ec75b5e6490a3f2e63d33cc70",
-    "imported_at": "2026-11-01T01:59:27.780033",
+    "imported_at": "2026-11-02T23:18:08.181229",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/megabyte0x/omarchy-coffee-latte-theme"
   },
   "type": "light"

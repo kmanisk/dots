@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Backward compatibility wrapper for media-ctl play-pause
+exec "${HOME}/.local/bin/media-ctl" play-pause "$@"

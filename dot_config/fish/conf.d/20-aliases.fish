@@ -17,7 +17,6 @@ alias fm="yazi"
 alias dfm="yazi ~/docs/"
 
 # General Utilities
-alias agy="command agy --dangerously-skip-permissions"
 alias q="exit"
 alias :q="exit"
 alias cls="clear"
@@ -26,8 +25,7 @@ alias vi="nvim"
 alias nivm="nvim"
 alias ep="nvim ~/.config/fish/config.fish"
 alias editdot="nvim ~/.local/share/chezmoi"
-alias rel="source ~/.config/fish/config.fish; and echo 'Fish config reloaded!'"
-alias envs="echo \$PATH | tr ' ' '\n'"
+alias envs="spath"
 alias fixtether="setup-tether-dns"
 alias fixtethering="setup-tether-dns"
 alias kg="killgame"
@@ -39,10 +37,13 @@ alias spshell="cd ~/.config/systemd/user"
 alias sysinfo="fastfetch"
 alias idlebench="idle-bench"
 alias sysidle="idle-bench"
-alias spath="echo \$PATH | tr ' ' '\n'"
+alias spath='printf "%s\n" $PATH'
 alias Show-PathValues="spath"
 alias Get-PubIP="pubip"
 alias Convert-WebmToMp4="webm2mp4"
+alias speedtest="command speedtest --bytes"
+alias speedtest-mbps="command speedtest --mbps"
+alias speedtest-simple="command speedtest --bytes --simple"
 alias fman="font"
 alias cods="cod"
 alias cenc="cadd-secret"
@@ -57,16 +58,6 @@ alias wd="waydroid-launcher"
 alias wds="waydroid-stop"
 alias wdr="waydroid-restart"
 
-# Modern CLI Replacements
-if type -q lsd
-    alias ls="lsd"
-    alias la="lsd -A"
-    alias ll="lsd -la"
-else
-    alias la="ls -A"
-    alias ll="ls -la"
-end
-
 # Chezmoi
 alias st="chezmoi status"
 alias chm="chezmoi managed"
@@ -77,7 +68,7 @@ alias madd="chezmoi re-add"
 alias gs="git status"
 alias ga="git add ."
 alias gp="git push"
-alias lgall="git add . && git commit -m 'something' && git push -u origin master"
+alias lgall="gitall something"
 
 # Package Management (Arch / CachyOS / Paru / FZF)
 alias pcheck="checkupdates; paru -Qua 2>/dev/null"
@@ -100,7 +91,6 @@ alias theme_set="theme-set"
 alias thmenu="rofi-theme"
 alias thsync="theme-sync"
 alias theme_sync="theme-sync"
-alias neo="neo --colormode=32 -C ~/.config/neo/colors"
 
 # Gaming & Performance Aliases
 alias prun="gamemoderun prime-run"
@@ -113,7 +103,7 @@ alias gpu="gpu-mode"
 alias gms="gpu-mode status"
 alias gmd="gpu-mode switch dgpu"
 alias gmi="gpu-mode switch hybrid"
-alias gmr="gpu-mode reboot"
+alias gmr="gpu-switch menu"
 
 # aria2c / Download Management
 alias a2="aria2c -x16 -s16 -k1M"
@@ -121,4 +111,9 @@ alias a2c="aria2c --conf-path=$HOME/.config/aria2/aria2.conf"
 alias a2start="aria2-daemon start"
 alias a2stop="aria2-daemon stop"
 alias a2stat="aria2-daemon status"
+
+# Tmux Persistent Session (Attaches to 'main' or creates it if not running)
+alias t="tmux new-session -A -s main"
+alias ta="tmux attach"
+alias tls="tmux list-sessions"
 

@@ -179,7 +179,7 @@
     "semantic": {
       "accent": "#ffcc66",
       "background": "#000000",
-      "border": "#404040",
+      "border": "#5a5a5a",
       "bright_fg": "#ffffff",
       "cursor": "#ffcc66",
       "error": "#e65c5c",
@@ -223,7 +223,7 @@
   "semantic": {
     "accent": "#ffcc66",
     "background": "#000000",
-    "border": "#404040",
+    "border": "#5a5a5a",
     "bright_fg": "#ffffff",
     "cursor": "#ffcc66",
     "error": "#e65c5c",
@@ -243,10 +243,9 @@
     "author": "abhijeet-swami",
     "branch": "main",
     "commit": "00ae286b3513894c7911498c6de1709650a72bc4",
-    "imported_at": "2026-11-01T01:58:59.939467",
+    "imported_at": "2026-11-02T23:27:46.542898",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/abhijeet-swami/omarchy-ayaka-theme"
   },
   "type": "dark"

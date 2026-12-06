@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Pacman PostTransaction hook target. Runs ONLY as the unprivileged desktop user.
+# Never blocks an otherwise successful package transaction on a cosmetic helper.
+set -u
+if (( EUID == 0 )); then
+    echo '[nvibrant] refusing to build as root' >&2
+    exit 1
+fi
+builder="$HOME/.local/bin/nvibrant-build-local"
+if [[ ! -x "$builder" ]]; then
+    echo "[nvibrant] missing $builder; run it after installing the helper" >&2
+    exit 0
+fi
+if ! "$builder" --installed --offline; then
+    echo '[nvibrant] WARNING: automatic rebuild failed; run nvibrant-build-local manually before NVIDIA vibrance use.' >&2
+fi
+exit 0

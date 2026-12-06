@@ -1,5 +1,3 @@
-function lazyg --description "Git add, commit, and push"
-    git add .
-    git commit -m "$argv"
-    git push
+function lazyg --wraps gitall --description 'Git add, commit and push outside managed dotfiles'
+    gitall $argv
 end

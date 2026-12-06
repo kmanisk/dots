@@ -1,19 +1,7 @@
-function dall --description "Sync all changes, forget deleted, and push dotfiles"
-    set -l msg $argv[1]
-    echo "Changes done..."
-    chezmoi status
-    echo "Forgetting deleted files if any..."
-    dfor
-    echo "Re-adding modified files..."
-    chezmoi re-add
-    cd ~/.local/share/chezmoi
-    git add .
-    if test -z "$msg"
-        git commit -m "added lazyily .files"
+function dall --description 'Publish only explicitly staged dotfile changes'
+    if test (count $argv) -eq 0
+        command dots-publish 'update dotfiles'
     else
-        git commit -m "$msg"
+        command dots-publish (string join ' ' -- $argv)
     end
-    git push -u origin master
-    cd -
-    echo "Dotfiles synchronized successfully!"
 end

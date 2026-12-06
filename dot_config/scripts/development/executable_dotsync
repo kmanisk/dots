@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# dotsync - Fast Deployment & Sync Utility for tufdots (ASUS TUF Dotfiles)
+# ==============================================================================
+set -euo pipefail
+
+CHEZMOI_DIR="${CHEZMOI_DIR:-$HOME/.local/share/chezmoi}"
+
+test_scripts() {
+    echo "==> Verifying scripts in ~/.local/bin/..."
+    local failed=0
+    for script in "$HOME/.local/bin"/*; do
+        [ -f "$script" ] && [ -x "$script" ] || continue
+        if head -n 1 "$script" | grep -qE '^#!(/bin/sh|/usr/bin/env bash|/bin/bash)'; then
+            if ! bash -n "$script" 2>/dev/null; then
+                echo "  [FAIL] Syntax error: $(basename "$script")"
+                failed=$((failed + 1))
+            fi
+        fi
+    done
+    if [ "$failed" -eq 0 ]; then
+        echo "  [PASS] All shell scripts passed syntax validation."
+    else
+        echo "  [WARN] $failed script(s) failed syntax validation."
+        return 1
+    fi
+}
+
+validate_i3() {
+    if command -v i3 >/dev/null 2>&1; then
+        echo "==> Validating i3 configuration syntax..."
+        if i3 -C >/dev/null 2>&1; then
+            echo "  [PASS] i3 config syntax is valid."
+        else
+            echo "  [FAIL] i3 config syntax error detected!"
+            i3 -C
+            return 1
+        fi
+    fi
+}
+
+check_dependencies() {
+    echo "==> Checking essential system tools..."
+    local missing=()
+    for tool in jq fzf i3 pamixer feh polybar dunst rofi xrandr brightnessctl age; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            missing+=("$tool")
+        fi
+    done
+    if [ ${#missing[@]} -eq 0 ]; then
+        echo "  [PASS] All essential desktop utilities are installed."
+    else
+        echo "  [WARN] Missing tools: ${missing[*]}"
+        echo "         Install via: paru -S --needed ${missing[*]}"
+    fi
+}
+
+reload_desktop() {
+    if pgrep -x i3 >/dev/null 2>&1; then
+        echo "==> Reloading active i3wm session..."
+        i3-msg reload >/dev/null 2>&1 || true
+        "$HOME/.local/bin/bar-apply" >/dev/null 2>&1 || true
+        echo "  [PASS] i3 and Polybar reloaded with new configs."
+    fi
+}
+
+case "${1:-apply}" in
+    test|check)
+        test_scripts
+        validate_i3
+        check_dependencies
+        ;;
+    status|diff)
+        echo "==> Chezmoi Status:"
+        chezmoi status
+        echo ""
+        echo "==> Chezmoi Diff:"
+        chezmoi diff
+        ;;
+    apply)
+        echo "==> Applying dotfile changes..."
+        chezmoi apply
+        test_scripts
+        validate_i3
+        reload_desktop
+        echo "==> Deployment complete."
+        ;;
+    push)
+        shift || true
+        msg="${*:-sync: update dotfiles}"
+        echo "==> Running pre-flight checks before push..."
+        test_scripts
+        validate_i3
+        # Follow the canonical staged-only publication contract.
+        CHEZMOI_SOURCE_DIR="$CHEZMOI_DIR" exec "$HOME/.local/bin/dots-publish" "$msg"
+        ;;
+    pull)
+        echo "==> Pulling latest tufdots updates..."
+        git -C "$CHEZMOI_DIR" pull --ff-only
+        chezmoi apply
+        test_scripts
+        validate_i3
+        reload_desktop
+        ;;
+    help|-h|--help)
+        cat << 'HELP'
+dotsync - Fast deployment & sync utility for tufdots
+
+Usage:
+  dotsync            Apply pending dotfile updates, verify, and reload i3wm
+  dotsync diff       Show git diff between system and repo
+  dotsync status     Show modified managed files
+  dotsync push [msg] Validate, then publish only already-staged changes
+  dotsync pull       Pull remote updates, apply, and reload i3wm
+  dotsync test       Verify shell syntax, i3 config & dependencies
+HELP
+        ;;
+    *)
+        echo "Unknown command: $1"
+        echo "Run 'dotsync --help' for usage."
+        exit 1
+        ;;
+esac

@@ -19,7 +19,8 @@
       "backgrounds/be2.jpg",
       "backgrounds/bf1.jpg",
       "backgrounds/bf2.jpg",
-      "backgrounds/bg1.png"
+      "backgrounds/bg1.png",
+      "backgrounds/bg2.png"
     ]
   },
   "authored": {
@@ -66,7 +67,7 @@
     "BASE08": "#ee5396",
     "BASE09": "#ee5396",
     "BASE0A": "#25be6a",
-    "BASE0B": "#4242b1",
+    "BASE0B": "#5a5ac2",
     "BASE0C": "#08bdba",
     "BASE0D": "#be95ff",
     "BASE0E": "#e0e27b",
@@ -100,7 +101,7 @@
     "statusline_bg": "#484848",
     "sun": "#25be6a",
     "teal": "#08bdba",
-    "vibrant_green": "#4242b1",
+    "vibrant_green": "#5a5ac2",
     "white": "#f2f4f8",
     "yellow": "#25be6a"
   },
@@ -164,7 +165,7 @@
       "statusline_bg": "#484848",
       "sun": "#25be6a",
       "teal": "#08bdba",
-      "vibrant_green": "#4242b1",
+      "vibrant_green": "#5a5ac2",
       "white": "#f2f4f8",
       "yellow": "#25be6a"
     },
@@ -187,7 +188,7 @@
       "selection": "#1c1c2c",
       "selection_background": "#b4b4b4",
       "selection_foreground": "#2a2a2a",
-      "success": "#4242b1",
+      "success": "#5a5ac2",
       "surface": "#484848",
       "surface_alt": "#1c1c2c",
       "warning": "#25be6a"
@@ -209,7 +210,7 @@
       "BASE08": "#ee5396",
       "BASE09": "#ee5396",
       "BASE0A": "#25be6a",
-      "BASE0B": "#4242b1",
+      "BASE0B": "#5a5ac2",
       "BASE0C": "#08bdba",
       "BASE0D": "#be95ff",
       "BASE0E": "#e0e27b",
@@ -230,7 +231,7 @@
     "selection": "#1c1c2c",
     "selection_background": "#b4b4b4",
     "selection_foreground": "#2a2a2a",
-    "success": "#4242b1",
+    "success": "#5a5ac2",
     "surface": "#484848",
     "surface_alt": "#1c1c2c",
     "warning": "#25be6a"
@@ -239,10 +240,9 @@
     "author": "dotsilva",
     "branch": "main",
     "commit": "2afc3c2d225bbaee9ba4cca8132876047c797d53",
-    "imported_at": "2026-11-01T01:59:18.897312",
+    "imported_at": "2026-11-02T23:27:54.967444",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/dotsilva/omarchy-bluedotrb-theme"
   },
   "type": "dark"

@@ -101,7 +101,7 @@ return {
                         name = "Launch file",
                         program = "${file}",
                         pythonPath = function()
-                            return vim.fn.exepath("python3")
+                            return require("configs.dev").python(vim.api.nvim_buf_get_name(0)) or vim.fn.exepath("python3")
                         end,
                         console = "integratedTerminal",
                     },

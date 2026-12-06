@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Isolated, offline Windows 10 Atlas 21H2 ISO evaluation. Never touches Nano11.
+# On-demand transient system service only; no VM or GPU autostart.
+set -euo pipefail
+export PATH="$HOME/.local/bin:/usr/bin:$PATH"
+
+BASE="/mnt/Games/VirtualMachines/atlas-21h2-baseline"
+ISO="$HOME/Downloads/Atlas_v0.5.2_21H2.iso"
+DISK="$BASE/storage/system.qcow2"
+UEFI_VARS="$BASE/storage/OVMF_VARS.fd"
+FLOPPY="$BASE/inspection/answer-floppy-v2.img"
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/atlas-21h2"
+MON="$RUNTIME/monitor.sock"
+PIDFILE="$RUNTIME/qemu.pid"
+LOCKFILE="$RUNTIME/lifecycle.lock"
+QLOG="$BASE/logs/qemu.log"
+UNIT="atlas-21h2-qemu.service"
+VNC_PORT="5908"
+VFIO_MODE="${ATLAS_VFIO_MODE:-0}" # optional test stage; baseline remains default
+LG_MODE="${ATLAS_LG_MODE:-0}" # opt-in IVSHMEM experiment; requires VFIO
+LG_SHM="/dev/kvmfr0"
+
+mkdir_runtime() {
+  mkdir -p "$RUNTIME"
+  chmod 0700 "$RUNTIME"
+}
+is_running() {
+  [[ -r "$PIDFILE" ]] || return 1
+  local pid
+  pid="$(cat "$PIDFILE")"
+  [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] || return 1
+  # QEMU stores the QCOW2 path inside one complete -drive argument.
+  tr '\0' '\n' < "/proc/$pid/cmdline" | grep -Fq "file=$DISK,id=osdisk," || return 1
+  kill -0 "$pid" 2>/dev/null
+}
+guard_start() {
+  [[ -r "$ISO" && -r "$DISK" && -r "$UEFI_VARS" && -r "$FLOPPY" ]] || {
+    echo "atlas-lab: missing ISO or isolated storage" >&2; return 1;
+  }
+  if nano11 status 2>/dev/null | grep -q 'nano11: native QEMU running'; then
+    echo "atlas-lab: Nano11 is running; refusing concurrent heavy VM experiment" >&2
+    return 1
+  fi
+  if pgrep -fa 'qemu-system-x86_64' | grep -q 'process=windows'; then
+    echo "atlas-lab: another native Windows QEMU is running" >&2
+    return 1
+  fi
+  if fuser -s "$DISK" 2>/dev/null; then
+    echo "atlas-lab: experiment disk already has a writer" >&2; return 1
+  fi
+  if ss -Hlnpt | grep -q ":$VNC_PORT "; then
+    echo "atlas-lab: local VNC port $VNC_PORT already in use" >&2; return 1
+  fi
+}
+hmp() {
+  [[ -S "$MON" ]] || { echo "atlas-lab: no QEMU monitor socket" >&2; return 1; }
+  python3 - "$MON" "$*" <<'PY'
+import socket,sys,time,re
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+    s.settimeout(3)
+    s.connect(sys.argv[1])
+    def prompt():
+        buf=b""
+        until=time.monotonic()+3
+        while time.monotonic()<until:
+            try: chunk=s.recv(65536)
+            except socket.timeout: break
+            if not chunk: break
+            buf+=chunk
+            if b"(qemu)" in buf[-60:]: break
+        return re.sub(r"\x1b\[[0-9;]*[A-Za-z]","",buf.decode(errors="replace"))
+    prompt()
+    s.sendall((sys.argv[2]+"\n").encode())
+    print(prompt(),end="")
+PY
+}
+start_vm() {
+  mkdir_runtime
+  exec 9>"$LOCKFILE"
+  flock -w 8 9 || { echo "atlas-lab: lifecycle lock busy" >&2; return 1; }
+  if is_running; then
+    if [[ "$VFIO_MODE" == 1 ]] && ! tr '\0' '\n' < "/proc/$(cat "$PIDFILE")/cmdline" | grep -Fq 'vfio-pci,host=0000:00:02.1,rombar=0'; then
+      echo "atlas-lab: baseline running; stop cleanly before VFIO test" >&2
+      return 1
+    fi
+    if [[ "$LG_MODE" == 1 ]] && ! tr '\0' '\n' < "/proc/$(cat "$PIDFILE")/cmdline" | grep -Fq 'ivshmem-plain,id=shmem0,memdev=looking-glass'; then
+      echo "atlas-lab: VFIO-only VM running; cleanly stop before Looking Glass test" >&2
+      return 1
+    fi
+    echo "atlas-lab: already running pid $(cat "$PIDFILE")"
+    return 0
+  fi
+  guard_start
+  if [[ "$VFIO_MODE" == 1 ]]; then
+    local pf=/sys/bus/pci/devices/0000:00:02.0 vf=/sys/bus/pci/devices/0000:00:02.1
+    local pf_group vf_group
+    [[ "$(basename "$(readlink -f "$pf/driver")")" == i915 ]] || { echo "Host Intel PF must remain i915" >&2; return 1; }
+    [[ "$(basename "$(readlink -f "$vf/driver")")" == vfio-pci ]] || { echo "Intel VF not prebound to vfio-pci" >&2; return 1; }
+    pf_group="$(readlink -f "$pf/iommu_group")"
+    vf_group="$(readlink -f "$vf/iommu_group")"
+    [[ "$pf_group" != "$vf_group" ]] || { echo "PF/VF share IOMMU group" >&2; return 1; }
+    [[ -c "/dev/vfio/$(basename "$vf_group")" ]] || { echo "VFIO group node missing" >&2; return 1; }
+    [[ "$(find "$vf_group/devices" -mindepth 1 -maxdepth 1 | wc -l)" == 1 ]] || { echo "VF IOMMU group is not exclusive" >&2; return 1; }
+  fi
+  if [[ "$LG_MODE" == 1 ]]; then
+    [[ "$VFIO_MODE" == 1 ]] || { echo "Looking Glass requires Intel VFIO mode" >&2; return 1; }
+    [[ -c "$LG_SHM" && -r "$LG_SHM" && -w "$LG_SHM" ]] || {
+      echo "atlas-lab: 64 MiB KVMFR device inaccessible: $LG_SHM" >&2; return 1;
+    }
+    local kvmfr_bytes
+    kvmfr_bytes="$(python3 - "$LG_SHM" <<'PYKVM'
+import os, fcntl, sys
+fd=os.open(sys.argv[1],os.O_RDWR)
+try: print(fcntl.ioctl(fd,0x7544))
+finally: os.close(fd)
+PYKVM
+)" || return 1
+    [[ "$kvmfr_bytes" == 67108864 ]] || { echo "atlas-lab: wrong KVMFR allocation: $kvmfr_bytes" >&2; return 1; }
+  fi
+  # Only stale sockets of THIS independent experiment may be discarded.
+  rm -f -- "$PIDFILE" "$MON"
+  echo "atlas-lab: starting isolated 4GiB/6-vCPU guest, VFIO_MODE=$VFIO_MODE, LG_MODE=$LG_MODE, no NIC"
+  sudo -n systemd-run --unit=atlas-21h2-qemu --collect --no-block \
+    --description="On-demand isolated offline Atlas 21H2 ISO evaluation" \
+    --property="User=$(id -un)" --property="Group=$(id -gn)" \
+    --property="Environment=HOME=$HOME" \
+    --property="Environment=XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" \
+    --property="Environment=ATLAS_VFIO_MODE=$VFIO_MODE" \
+    --property="Environment=ATLAS_LG_MODE=$LG_MODE" \
+    --property="SupplementaryGroups=video" \
+    --property="LimitMEMLOCK=infinity" \
+    -- "$0" __run
+  for i in $(seq 1 150); do
+    if is_running && [[ -S "$MON" ]]; then
+      echo "atlas-lab: running pid $(cat "$PIDFILE"); VNC localhost:$VNC_PORT"
+      return 0
+    fi
+    if sudo -n systemctl is-failed --quiet "$UNIT" 2>/dev/null; then
+      echo "atlas-lab: QEMU failed; see $QLOG and journalctl -u $UNIT" >&2
+      return 1
+    fi
+    sleep .1
+  done
+  echo "atlas-lab: QEMU startup timed out; inspect $QLOG" >&2
+  return 1
+}
+run_vm() {
+  local -a extra=()
+  if [[ "$VFIO_MODE" == 1 ]]; then
+    extra+=( -device "vfio-pci,host=0000:00:02.1,rombar=0" )
+  fi
+  if [[ "$LG_MODE" == 1 ]]; then
+    extra+=( -object "memory-backend-file,id=looking-glass,mem-path=$LG_SHM,size=64M,share=on"
+             -device "ivshmem-plain,id=shmem0,memdev=looking-glass" )
+  fi
+  mkdir_runtime
+  trap 'rm -f -- "$PIDFILE" "$MON"' EXIT
+  # No guest networking, file sharing or autostart. VFIO/KVMFR are opt-in experiments.
+  qemu-system-x86_64 \
+    -nodefaults -no-user-config \
+    -name "Atlas21H2Baseline,process=atlas21h2" \
+    -machine type=q35,accel=kvm,vmport=off,hpet=off \
+    -cpu host,hv_relaxed=on,hv_vapic=on,hv_time=on \
+    -smp 6,sockets=1,cores=3,threads=2 -m 4G \
+    -pidfile "$PIDFILE" \
+    -monitor "unix:$MON,server=on,wait=off,nodelay=on" \
+    -serial none -parallel none \
+    -drive "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd" \
+    -drive "if=pflash,unit=1,format=raw,file=$UEFI_VARS" \
+    -device ich9-ahci,id=ahci0 \
+    -drive "file=$DISK,id=osdisk,format=qcow2,if=none,cache=none,aio=native" \
+    -device "ide-hd,drive=osdisk,bus=ahci0.0,bootindex=2" \
+    -drive "file=$ISO,id=winiso,if=none,format=raw,media=cdrom,readonly=on" \
+    -device "ide-cd,drive=winiso,bus=ahci0.1,bootindex=1" \
+    -drive "file=$FLOPPY,if=floppy,format=raw,readonly=on" \
+    -rtc base=localtime \
+    -vga std -display none -vnc 127.0.0.1:8 \
+    -nic none \
+    "${extra[@]}" \
+    >>"$QLOG" 2>&1
+}
+stop_vm() {
+  is_running || { echo "atlas-lab: already stopped"; return 0; }
+  echo "atlas-lab: requesting guest ACPI shutdown; never force poweroff"
+  hmp system_powerdown
+  for i in $(seq 1 180); do
+    if ! is_running; then
+      echo "atlas-lab: clean VM shutdown complete"
+      return 0
+    fi
+    if (( i % 30 == 0 )); then echo "atlas-lab: shutdown pending ($i seconds)"; fi
+    sleep 1
+  done
+  echo "atlas-lab: guest ignored ACPI; VM left running" >&2
+  return 1
+}
+case "${1:-}" in
+  start) start_vm ;;
+  start-vfio) VFIO_MODE=1 start_vm ;;
+  start-lg) VFIO_MODE=1 LG_MODE=1 start_vm ;;
+  stop) stop_vm ;;
+  status)
+    if is_running; then
+      local_gfx=baseline-vga
+      if tr '\0' '\n' < "/proc/$(cat "$PIDFILE")/cmdline" | grep -Fq 'vfio-pci,host=0000:00:02.1,rombar=0'; then local_gfx=intel-vfio-test; fi
+      if tr '\0' '\n' < "/proc/$(cat "$PIDFILE")/cmdline" | grep -Fq 'ivshmem-plain,id=shmem0,memdev=looking-glass'; then local_gfx=intel-vfio-lg-test; fi
+      echo "atlas-lab: running pid $(cat "$PIDFILE"), 4GiB, 6-vCPU, VNC 127.0.0.1:$VNC_PORT, mode=$local_gfx, no NIC"
+      if [[ -S "$MON" ]]; then hmp 'info status' | grep -E 'VM status|running|paused' | tail -2 || :; fi
+    else
+      echo "atlas-lab: stopped"
+    fi
+    ;;
+  monitor)
+    shift
+    [[ "$#" -gt 0 ]] || { echo "usage: atlas-lab monitor 'info status'" >&2; exit 2; }
+    hmp "$*"
+    ;;
+  pause) is_running && hmp stop ;;
+  resume) is_running && hmp cont ;;
+  viewer) exec vncviewer -Shared 127.0.0.1:8 ;;
+  __run) run_vm ;;
+  *)
+    echo "usage: atlas-lab {start|start-vfio|start-lg|stop|status|pause|resume|monitor <HMP>|viewer}"
+    exit 2
+    ;;
+esac

@@ -1,0 +1,7 @@
+complete -c theme-import -l source -x -a "gogh tinted omarchy" -d "Browse theme catalog"
+complete -c theme-import -l wallpaper -r -d "Generate colors from local image"
+complete -c theme-import -l refresh -d "Refresh catalog data"
+complete -c theme-import -l name -r -d "Set imported palette name"
+complete -c theme-import -l apply -d "Apply imported palette"
+complete -c theme-import -l dry-run -d "Validate without installing"
+complete -c theme-import -s h -l help -d "Show usage"

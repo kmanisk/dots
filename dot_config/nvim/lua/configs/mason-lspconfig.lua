@@ -15,5 +15,5 @@ require("mason-lspconfig").setup({
         "yamlls",
         "marksman",
     },
-    automatic_installation = false,
+    automatic_enable = false,
 })

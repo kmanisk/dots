@@ -73,7 +73,7 @@
     "BASE0C": "#8ba98a",
     "BASE0D": "#8fa7b3",
     "BASE0E": "#c58c94",
-    "BASE0F": "#8a5a3c"
+    "BASE0F": "#915f3f"
   },
   "base_30": {
     "baby_pink": "#c58c94",
@@ -199,7 +199,7 @@
       "warning": "#dfa657"
     }
   },
-  "display_name": "Autumn",
+  "display_name": "Autumn \u2014 an Omarchy theme for fall \ud83c\udf42",
   "name": "autumn",
   "palette": {
     "accent": "#e78a4e",
@@ -219,7 +219,7 @@
       "BASE0C": "#8ba98a",
       "BASE0D": "#8fa7b3",
       "BASE0E": "#c58c94",
-      "BASE0F": "#8a5a3c"
+      "BASE0F": "#915f3f"
     }
   },
   "schema": 1,
@@ -248,10 +248,9 @@
     "author": "SirJul1337",
     "branch": "main",
     "commit": "537ba6ce6a14ea0d74b2f69cdab7cdd9e14ae4f6",
-    "imported_at": "2026-11-01T01:58:56.423460",
+    "imported_at": "2026-11-02T23:23:12.515049",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/SirJul1337/omarchy-autumn-theme"
   },
   "type": "dark"

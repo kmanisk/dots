@@ -12,6 +12,10 @@
 # CachyOS default integrations
 source /usr/share/cachyos-fish-config/cachyos-config.fish 2>/dev/null || true
 
+# Override CachyOS 'tb' (which uses uninstalled 'nc') and add 'pb' for paste.cachyos.org
+alias tb="paste-cachyos"
+alias pb="paste-cachyos"
+
 # CachyOS aliases ls/la/ll/lt to eza with --color=always --icons=always, which
 # writes raw ANSI escapes and Nerd Font glyphs into pipes, redirects, clipboard
 # captures and logs. Erase those functions and wrap eza explicitly: colours and

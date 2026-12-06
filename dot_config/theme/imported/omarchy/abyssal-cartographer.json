@@ -245,10 +245,9 @@
     "author": "leaflessbranch",
     "branch": "main",
     "commit": "6236bb6ad16e7c00935ac2a729497eac82bcb938",
-    "imported_at": "2026-11-01T01:58:46.594968",
+    "imported_at": "2026-11-02T23:21:12.710050",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/leaflessbranch/omarchy-abyssal-cartographer-theme"
   },
   "type": "dark"

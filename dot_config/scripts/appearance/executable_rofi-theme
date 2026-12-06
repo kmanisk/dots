@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""
+rofi-theme: Pure NvChad Base46 Theme Selector for the whole system.
+Operates in native Rofi Script Mode (man rofi-script) for dynamic in-place mutations:
+  • Enter:         Queue selected theme, close immediately, apply in a detached one-shot worker
+  • Ctrl+D:        Delete selected theme; switch to a validated fallback if active
+  • Ctrl+R:        Rescan sources and recompile theme cache (theme-sync)
+  • Ctrl+I:        Display rich theme metadata & palette specs in header
+  • 0 resident daemons, <10ms generation, instant Wayland repaint without window reload.
+"""
+import html
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+# Cleanly handle broken pipes (e.g. head, grep, rofi quit)
+try:
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+except (AttributeError, ValueError):
+    pass
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib"))
+
+THEME_SET = os.path.expanduser(os.environ.get("ROFI_THEME_SET", "~/.local/bin/theme-set"))
+THEME_SYNC = os.path.expanduser("~/.local/bin/theme-sync")
+CACHE_DIR = os.path.expanduser("~/.cache/theme/themes")
+PREVIEWS_DIR = os.path.expanduser("~/.cache/theme/previews")
+THEME_RASI = os.path.expanduser(os.environ.get("ROFI_THEME_RASI", "~/.config/rofi/theme-picker-nvchad.rasi"))
+BASE46_DIR = os.path.expanduser("~/.config/theme/base46/lua/base46/themes")
+CUSTOM_DIR = os.path.expanduser("~/.config/theme/custom")
+IMPORTED_DIR = os.path.expanduser("~/.config/theme/imported")
+APPLY_LOG = os.path.expanduser("~/.local/state/theme/last-picker-apply.log")
+PICKER_REQUEST = os.path.expanduser("~/.local/state/theme/picker-request")
+PICKER_INDEX = os.path.expanduser("~/.cache/theme/picker-index.json")
+
+ORDER = ["base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"]
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}").fullmatch
+
+NULL = "\x00"
+US = "\x1f"
+
+DEFAULT_HINT = (
+    "<span weight='bold'>Enter</span> Apply   "
+    "<span weight='bold'>Ctrl+I</span> Inspect   "
+    "<span weight='bold'>Ctrl+R</span> Sync   "
+    "<span weight='bold'>Ctrl+D</span> Delete"
+)
+
+
+def get_current_theme():
+    name_file = os.path.expanduser("~/.local/state/theme/name")
+    if os.path.exists(name_file):
+        try:
+            with open(name_file, "r") as f:
+                return f.read().strip()
+        except Exception:
+            pass
+    return "gruvchad"
+
+
+def get_theme_cache_path(theme_name):
+    clean = theme_name[8:] if theme_name.startswith("omarchy-") else theme_name
+    candidates = [
+        os.path.join(CACHE_DIR, f"{theme_name}.json"),
+        os.path.join(CACHE_DIR, f"{clean}.json"),
+        os.path.join(CACHE_DIR, f"omarchy-{clean}.json"),
+    ]
+    return next((c for c in candidates if os.path.exists(c)), None)
+
+
+def _rel_luma(hex_color):
+    h = (hex_color.lstrip("#"))[:6]
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    try:
+        r, g, b = (int(h[i * 2:i * 2 + 2], 16) / 255 for i in range(3))
+    except ValueError:
+        return 0.0
+    f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+
+
+def _contrast(a, b):
+    la, lb = _rel_luma(a), _rel_luma(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def load_active_palette(current):
+    from theme_engine import picker_index, legibility
+    try:
+        r = picker_index.effective(current)
+    except (OSError, ValueError, KeyError):
+        return {}
+    bg = r["bg"]
+    return {key: legibility.readable(r[role], bg)
+            for key, role in (("ok","green"),("err","red"),("info","blue"),
+                              ("accent","accent"),("muted","muted"),("fg","fg"))} | {"bg": bg}
+
+
+def status_span(pal, key, extra="weight='bold'"):
+    """Pango span opener; color only when the palette can serve it, so the
+    fallback inherits the chrome text color (always readable)."""
+    c = (pal or {}).get(key)
+    if c and str(c).startswith("#"):
+        return f"<span foreground='{c}' {extra}>"
+    return f"<span {extra}>"
+
+
+def generate_preview_hud(theme_name, active_pal):
+    clean = theme_name[8:] if theme_name.startswith("omarchy-") else theme_name
+    target_path = get_theme_cache_path(theme_name)
+    if not target_path:
+        return f"{status_span(active_pal,'err')}No compiled metadata found for '{html.escape(clean)}'</span>"
+
+    try:
+        with open(target_path, "r", encoding="utf-8") as jf:
+            d = json.load(jf)
+    except Exception as e:
+        return f"{status_span(active_pal,'err')}Error parsing metadata: {html.escape(str(e))}</span>"
+
+    # Chrome colors come from the ACTIVE palette (the bar the HUD sits on);
+    # selected-theme colors are kept only inside self-backgrounded blocks.
+    bk = (active_pal or {}).get("bg") or "#20242c"
+
+    from theme_engine import picker_index
+    try:
+        r = picker_index.effective(theme_name)
+    except (OSError, ValueError, KeyError) as e:
+        return f"{status_span(active_pal,'err')}Preview unavailable: {html.escape(str(e))}</span>"
+    b16 = {f"BASE0{i:X}": r[f"base0{i:x}"] for i in range(16)}
+    bg, fg = r["bg"], r["fg"]
+    accent = r["accent"]
+    sel_bg, sel_fg = r["sel"], r["selection_text"]
+    border, muted = r["border_focus"], r["muted"]
+
+    b00 = b16.get("BASE00", "#181a1f")
+    b01 = b16.get("BASE01", "#101216")
+    b02 = b16.get("BASE02", "#2b2f37")
+    b03 = b16.get("BASE03", "#4b515b")
+    b04 = b16.get("BASE04", "#6a707a")
+    b05 = b16.get("BASE05", "#b9bec6")
+    b06 = b16.get("BASE06", "#d3d7dd")
+    b07 = b16.get("BASE07", "#eceff2")
+    b08 = b16.get("BASE08", "#e53939")
+    b09 = b16.get("BASE09", "#cc1f1f")
+    b0A = b16.get("BASE0A", "#9e1a1a")
+    b0B = b16.get("BASE0B", "#dce0e6")
+    b0C = b16.get("BASE0C", "#8f949c")
+    b0D = b16.get("BASE0D", "#ad2222")
+    b0E = b16.get("BASE0E", "#c3c8d0")
+    b0F = b16.get("BASE0F", "#6a3030")
+
+    row1 = " ".join([f"<span background='{bk}' foreground='{c}'>██</span>" for c in [b00, b01, b02, b03, b04, b05, b06, b07]])
+    row2 = " ".join([f"<span background='{bk}' foreground='{c}'>██</span>" for c in [b08, b09, b0A, b0B, b0C, b0D, b0E, b0F]])
+
+    display_name = d.get("display_name") or d.get("name") or clean
+    author = d.get("source", {}).get("author") or "Unknown"
+    provider = d.get("source", {}).get("provider") or "custom"
+    theme_type = d.get("type") or "dark"
+
+    safe_name = html.escape(str(display_name))
+    safe_author = html.escape(str(author))
+    safe_provider = html.escape(str(provider))
+    safe_type = html.escape(str(theme_type))
+    safe_id = html.escape(str(clean))
+
+    span_title = status_span(active_pal, "accent", "weight='bold' size='large'")
+    span_muted = status_span(active_pal, "muted")
+    span_small = status_span(active_pal, "muted", "weight='normal' size='small'")
+    lines = [
+        f"{span_title}{safe_name.upper()}</span>  {span_muted}{safe_author} ({safe_provider} • {safe_type})</span>  │  {span_small}[Ctrl+I: Hide HUD]</span>",
+        f"  <span background='{bk}' foreground='{bg}'>██</span> Bg: {bg}   <span background='{bk}' foreground='{fg}'>██</span> Fg: {fg}   <span background='{bk}' foreground='{accent}'>██</span> Accent: {accent}   <span background='{bk}' foreground='{sel_bg}'>██</span> Sel: {sel_bg}",
+        f"  {status_span(active_pal,'muted')}Base16:</span> {row1}  {status_span(active_pal,'muted')}00-07</span>   {row2}  {status_span(active_pal,'muted')}08-0F</span>",
+        f"  <span background='{bg}' foreground='{fg}'> <span foreground='{b0E}' weight='bold'>fn</span> <span foreground='{b0D}'>main</span>() {{ <span foreground='{b08}'>println!</span>(<span foreground='{b0B}'>&quot;Hello, {safe_name}!&quot;</span>); }} </span>  <span background='{accent}' foreground='{bg}' weight='bold'> NORMAL </span><span background='{sel_bg}' foreground='{sel_fg}'> {safe_id}.rs </span>",
+    ]
+
+    return "&#10;".join(lines)
+
+
+def output_mode_header(message_str, data_str=None):
+    sys.stdout.write(f"{NULL}prompt{US}Theme:\n")
+    sys.stdout.write(f"{NULL}markup-rows{US}true\n")
+    sys.stdout.write(f"{NULL}use-hot-keys{US}true\n")
+    sys.stdout.write(f"{NULL}no-custom{US}true\n")
+    sys.stdout.write(f"{NULL}message{US}{message_str}\n")
+    if data_str is not None:
+        sys.stdout.write(f"{NULL}data{US}{data_str}\n")
+    sys.stdout.write(f"{NULL}new-selection{US}0\n")
+
+
+def load_picker_entries():
+    try:
+        with open(PICKER_INDEX, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        if payload.get("version") == 2 and isinstance(payload.get("themes"), list):
+            return payload["themes"]
+    except (OSError, json.JSONDecodeError, TypeError):
+        pass
+
+    # Exceptional fallback for a missing/corrupt index. This keeps the picker
+    # usable without forcing a full theme-sync before Rofi can become visible.
+    entries = []
+    try:
+        cache_paths = sorted(
+            entry.path for entry in os.scandir(CACHE_DIR)
+            if entry.is_file() and entry.name.endswith(".json")
+        )
+    except OSError:
+        cache_paths = []
+    for tf in cache_paths:
+        theme_name = os.path.splitext(os.path.basename(tf))[0]
+        try:
+            with open(tf, "r", encoding="utf-8") as jf:
+                d = json.load(jf)
+            from theme_engine import picker_index
+            entries.append(picker_index.entry(theme_name, d))
+        except Exception:
+            continue
+    return entries
+
+
+def sort_picker_entries(current, entries):
+    entries = list(entries)
+
+    # Keep paired palettes together, even when the light variant is active.
+    # Rofi filtering preserves this order rather than re-ranking by fuzzy score.
+    def visible(name):
+        return name.removeprefix("omarchy-")
+
+    names = {visible(str(item.get("name") or "")) for item in entries}
+    def family(name):
+        name = visible(name)
+        for suffix in ("_light", "-light", "_lighter", "-lighter"):
+            if name.endswith(suffix):
+                base = name[:-len(suffix)]
+                for candidate in (base, base + "_dark", base + "-dark"):
+                    if candidate in names:
+                        return candidate
+        return name
+
+    active_family = family(current)
+    def sort_key(item):
+        name = str(item.get("name") or "")
+        group = family(name)
+        return (group != active_family, group.casefold(), visible(name) != group,
+                visible(name).casefold(), name != current, name)
+
+    return sorted(entries, key=sort_key)
+
+
+def output_theme_rows(current, entries=None):
+    entries = sort_picker_entries(current, load_picker_entries() if entries is None else entries)
+    rows = []
+    for item in entries:
+        theme_name = str(item.get("name") or "")
+        if not theme_name:
+            continue
+        colors = item.get("swatches") or []
+        colors = [c if isinstance(c, str) and HEX_COLOR(c) else "#777777"
+                  for c in colors[:8]]
+        colors += ["#777777"] * (8 - len(colors))
+        # Compact circular swatches, with spacing outside the colored span.
+        # Keep the authored colors and the original eight-role order.
+        swatches = " ".join(
+            f"<span foreground='{color}' size='large'>●</span>"
+            for color in colors
+        )
+        is_current = theme_name == current
+        badge = "›" if is_current else " "
+        visible_name = theme_name.removeprefix("omarchy-")
+        meta = str(item.get("meta") or "")
+        parts = meta.split()
+        polarity = next((part for part in parts if part in ("dark", "light")), "")
+        display_str = f"{html.escape(visible_name):<26} {badge} {polarity:5}  {swatches}"
+        rows.append(f"{theme_name}{NULL}display{US}{display_str}{US}info{US}{theme_name}{US}meta{US}{meta}\n")
+
+    sys.stdout.write("".join(rows))
+    sys.stdout.flush()
+
+
+def _write_apply_log(theme_name, result=None, error=None):
+    """Keep the last picker apply diagnostic without holding the Rofi UI open."""
+    os.makedirs(os.path.dirname(APPLY_LOG), exist_ok=True)
+    if error is not None:
+        text = f"theme={theme_name}\nerror={error}\n"
+    else:
+        text = (
+            f"theme={theme_name}\nreturncode={result.returncode}\n"
+            f"stdout={result.stdout.strip()}\nstderr={result.stderr.strip()}\n"
+        )
+    temp = APPLY_LOG + f".{os.getpid()}.tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(temp, APPLY_LOG)
+
+
+def apply_worker(theme_name, request_token):
+    """Run only the newest queued picker transaction after Rofi has closed."""
+    try:
+        try:
+            with open(PICKER_REQUEST, "r", encoding="utf-8") as handle:
+                latest = handle.read().strip()
+        except OSError:
+            latest = ""
+        if latest != request_token:
+            return 0
+
+        result = subprocess.run(
+            [THEME_SET, theme_name, "--picker-request", request_token],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.startswith("Skipped stale picker request:"):
+            return 0
+        _write_apply_log(theme_name, result=result)
+        if result.returncode != 0:
+            detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+            subprocess.run(
+                ["notify-send", "-u", "critical", "Theme apply failed", f"{theme_name}: {detail[:700]}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            return result.returncode or 1
+        return 0
+    except Exception as exc:
+        _write_apply_log(theme_name, error=str(exc))
+        subprocess.run(
+            ["notify-send", "-u", "critical", "Theme apply failed", f"{theme_name}: {str(exc)[:700]}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return 1
+
+
+def spawn_theme_apply(theme_name):
+    """Publish a latest-selection token, then detach the validated apply worker."""
+    os.makedirs(os.path.dirname(PICKER_REQUEST), exist_ok=True)
+    request_token = f"{time.time_ns()}-{os.getpid()}"
+    temp = PICKER_REQUEST + f".{os.getpid()}.tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        handle.write(request_token + "\n")
+    os.replace(temp, PICKER_REQUEST)
+
+    script_path = os.path.abspath(__file__)
+    subprocess.Popen(
+        [sys.executable, script_path, "--apply-worker", theme_name, request_token],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
+
+
+def main():
+    if len(sys.argv) >= 4 and sys.argv[1] == "--apply-worker":
+        return apply_worker(sys.argv[2], sys.argv[3])
+
+    # 1. If executed outside Rofi (from Sway keybind, terminal, or script), launch Rofi in script mode
+    if "ROFI_RETV" not in os.environ:
+        if not os.path.isfile(THEME_SET) or not os.access(THEME_SET, os.X_OK):
+            print(f"Error: {THEME_SET} not found or not executable", file=sys.stderr)
+            return 1
+
+        # Dedicated Foto frontend; preserve explicit GTK and legacy Rofi routes.
+        if not any(flag in sys.argv for flag in ("--gtk", "--rofi", "--preview-test")):
+            try:
+                from theme_engine import foto_picker
+            except (ImportError, ValueError):
+                foto_picker = None
+            if foto_picker is not None:
+                result = foto_picker.pick(globals(), test="--foto-test" in sys.argv)
+                if result is not None:
+                    return result
+            if "--foto-test" in sys.argv:
+                return 1
+
+        # Native split-pane UI; keep the script-mode frontend as a fallback.
+        if "--rofi" not in sys.argv:
+            try:
+                from theme_engine import split_picker
+            except (ImportError, ValueError):
+                split_picker = None
+            if split_picker is not None:
+                result = split_picker.run(globals(), test="--preview-test" in sys.argv)
+                if result is not None:
+                    return result
+            if "--preview-test" in sys.argv:
+                return 1
+
+        script_path = os.path.abspath(__file__)
+        rofi_cmd = [
+            "rofi",
+            "-show", "theme",
+            "-modes", f"theme:{script_path}",
+            "-theme", THEME_RASI,
+            "-selected-row", "0",
+            "-kb-remove-char-forward", "Delete",
+            "-kb-custom-1", "Control+d,Control+Shift+D",
+            "-kb-custom-2", "Control+r",
+            "-kb-custom-3", "Control+i",
+            "-no-sort",
+            "-matching", "normal",
+        ]
+        os.execvp("rofi", rofi_cmd)
+
+    # 2. Inside Rofi script mode: dispatch based on ROFI_RETV
+    retv = os.environ.get("ROFI_RETV", "0")
+    current = get_current_theme()
+
+    # Initial invocation is cache-first. Existing compiled themes are a complete
+    # immutable picker snapshot for this Rofi session, so source-tree freshness
+    # checks and theme-sync never block menu visibility. Explicit imports/deletes
+    # already synchronize their cache; Ctrl+R remains the deliberate manual refresh.
+    if retv == "0":
+        entries = load_picker_entries()
+        message = DEFAULT_HINT
+        if not entries:
+            try:
+                result = subprocess.run(
+                    [THEME_SYNC], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, timeout=15, check=False,
+                )
+                if result.returncode != 0:
+                    detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+                    message = f"Theme cache sync failed: {html.escape(detail)}"
+                entries = load_picker_entries()
+            except Exception as exc:
+                message = f"Theme cache sync failed: {html.escape(str(exc))}"
+        # Normal startup reads only name + compact row index, not active JSON
+        # or the source/cache directory. Errors and HUD load their own palette.
+        output_mode_header(f"{len(entries)} themes  |  {message}", "")
+        output_theme_rows(current, entries)
+        return 0
+
+    pal = load_active_palette(current)
+
+    # User pressed Enter: validate the selected cache ID, launch the existing
+    # ordered theme-set transaction in a detached one-shot worker, then emit no
+    # rows. Rofi therefore closes immediately instead of staying on-screen while
+    # application IPC or first-use wallpaper work completes.
+    if retv == "1":
+        chosen_theme = os.environ.get("ROFI_INFO") or (sys.argv[1].split()[0] if len(sys.argv) > 1 else "")
+        if not chosen_theme or not get_theme_cache_path(chosen_theme):
+            msg = f"{status_span(pal, 'err')}Unknown theme '{html.escape(chosen_theme)}'</span>"
+            output_mode_header(msg, "")
+            output_theme_rows(current)
+            return 0
+
+        try:
+            spawn_theme_apply(chosen_theme)
+        except Exception as exc:
+            msg = f"{status_span(pal, 'err')}Could not queue '{html.escape(chosen_theme)}': {html.escape(str(exc))}</span>"
+            output_mode_header(msg, "")
+            output_theme_rows(current)
+            return 0
+
+        return 0
+
+    # Ctrl+D: exact-ID removal; active themes switch safely first.
+    if retv == "10":
+        target = os.environ.get("ROFI_INFO") or (sys.argv[1].split()[0] if len(sys.argv) > 1 else "")
+        try:
+            import contextlib
+            from theme_engine.theme_delete import delete_theme
+            # Rofi stdout is its row protocol; compiler output belongs on stderr.
+            with contextlib.redirect_stdout(sys.stderr):
+                fallback, backup = delete_theme(target)
+            current = get_current_theme()
+            pal = load_active_palette(current)
+            detail = f"; switched to {fallback}" if fallback else ""
+            msg = f"{status_span(pal, 'ok')}Deleted '{html.escape(target)}'{html.escape(detail)}</span>"
+        except Exception as exc:
+            current = get_current_theme()
+            pal = load_active_palette(current)
+            msg = f"{status_span(pal, 'err')}Delete failed: {html.escape(str(exc))}</span>"
+        output_mode_header(msg, "")
+        output_theme_rows(current)
+        return 0
+
+    # User pressed Ctrl+R: Re-sync theme cache and report the real result.
+    if retv == "11":
+        try:
+            result = subprocess.run(
+                [THEME_SYNC],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            current = get_current_theme()
+            pal = load_active_palette(current)
+            if result.returncode == 0:
+                msg = f"{status_span(pal, 'info')}Themes synchronized and cache recompiled</span>"
+            else:
+                detail = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+                msg = f"{status_span(pal, 'err')}Theme sync failed: {html.escape(detail)}</span>"
+        except Exception as exc:
+            current = get_current_theme()
+            pal = load_active_palette(current)
+            msg = f"{status_span(pal, 'err')}Theme sync failed: {html.escape(str(exc))}</span>"
+        output_mode_header(msg, "")
+        output_theme_rows(current)
+        return 0
+
+    # User pressed Ctrl+I: Toggle preview HUD
+    if retv == "12":
+        target = os.environ.get("ROFI_INFO") or (sys.argv[1].split()[0] if len(sys.argv) > 1 else "")
+        clean = target[8:] if target.startswith("omarchy-") else target
+        if not clean:
+            output_mode_header(DEFAULT_HINT, "")
+            output_theme_rows(current)
+            return 0
+
+        prev_preview = os.environ.get("ROFI_DATA", "")
+        if prev_preview == clean:
+            # Toggled OFF for same theme
+            msg = DEFAULT_HINT
+            new_data = ""
+        else:
+            # Toggled ON or switched to newly selected theme
+            msg = generate_preview_hud(target, pal)
+            new_data = clean
+
+        output_mode_header(msg, new_data)
+        output_theme_rows(current)
+        return 0
+
+    # Any other action: close rofi
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

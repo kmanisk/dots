@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# screenshot-buffer: Multi-screenshot accumulation buffer & batch paste tool
+# Captures multiple UI regions into a buffer and pastes all of them in one go
+# into AI chat / editor / browser via simulated sequential paste or stitching.
+#
+# Commands:
+#   menu    -> Open interactive multi-selection picker (Space to choose, Enter to paste)
+#   snip    -> Select interactive region, save to buffer, copy newest to clipboard
+#   paste   -> Sequentially paste all buffered screenshots into active window
+#   stitch  -> Merge all buffered screenshots vertically into one image & paste
+#   clear   -> Wipe active buffer queue
+#   toggle  -> Toggle auto-buffer mode on/off
+#   view    -> View buffered screenshots in imv
+#   restore -> Undo last paste by restoring previous batch from archive
+# ==============================================================================
+set -euo pipefail
+
+# Resolve helper binaries even under stripped launcher environments (xremap)
+export PATH="$HOME/.local/bin:/usr/bin:/bin:${PATH:-}"
+
+# Ensure Wayland / Sway environment
+if [ -z "${SWAYSOCK:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+        while IFS='=' read -r k v; do
+            case "$k" in
+                SWAYSOCK|WAYLAND_DISPLAY|DISPLAY|XDG_CURRENT_DESKTOP)
+                    [ -n "$v" ] && export "$k"="$v"
+                    ;;
+            esac
+        done < <(systemctl --user show-environment 2>/dev/null || true)
+    fi
+fi
+if [ -z "${SWAYSOCK:-}" ]; then
+    for s in /run/user/"$UID"/sway-ipc.*.sock /tmp/sway-ipc.*.sock; do
+        if [ -S "$s" ]; then
+            export SWAYSOCK="$s"
+            break
+        fi
+    done
+fi
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    for w in "${XDG_RUNTIME_DIR:-/run/user/$UID}"/wayland-*; do
+        if [ -S "$w" ]; then
+            export WAYLAND_DISPLAY="$(basename "$w")"
+            break
+        fi
+    done
+fi
+
+export PATH="$HOME/.local/bin:/usr/bin:/bin:$PATH"
+
+BUF_DIR="${XDG_RUNTIME_DIR:-/tmp}/screenshot-buffer-$UID"
+ARCHIVE_DIR="$BUF_DIR/archive"
+mkdir -p "$BUF_DIR" "$ARCHIVE_DIR"
+chmod 700 "$BUF_DIR" 2>/dev/null || true
+MAINTAIN="$HOME/.local/bin/screenshot-buffer-maintain"
+"$MAINTAIN" prune
+
+CMD="${1:-snip}"
+
+case "$CMD" in
+    menu)
+        mapfile -t shots < <(find "$BUF_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | sort -V)
+        if [ "${#shots[@]}" -eq 0 ]; then
+            notify-send -a "Screenshot Buffer" -t 1500 -u low -i camera-photo \
+                "Buffer Empty" "No screenshots queued. Caps+Space captures one."
+            exit 0
+        fi
+        TARGET_ID=$(swaymsg -t get_tree 2>/dev/null | jq -r '.. | select(.focused? == true) | .id' 2>/dev/null || true)
+        TARGET_APP=$(swaymsg -t get_tree 2>/dev/null | jq -r '.. | select(.focused? == true) | .app_id // .window_properties.class // empty' 2>/dev/null || true)
+
+        # Single instance: pressing the key twice must not stack two pickers
+        LOCK="${XDG_RUNTIME_DIR:-/run/user/$UID}/screenshot-picker.lock"
+        exec 9>"$LOCK"
+        flock -n 9 || exit 0
+
+        SOCK="${XDG_RUNTIME_DIR:-/run/user/$UID}/foot.sock"
+        if [ -S "$SOCK" ]; then
+            ferr=$(footclient -s "$SOCK" --app-id=clip-term \
+                -o font="VictorMono Nerd Font:size=14.0:style=Bold" \
+                -o pad=14x14 \
+                -w 1900x1160 \
+                "$HOME/.local/bin/screenshot-picker" --target-id="${TARGET_ID:-}" --target-app="${TARGET_APP:-}" 2>&1 >/dev/null) && exit 0
+            frc=$?
+            # footclient exits with the picker's status when the window ran, and
+            # only prints "failed to connect" when the socket is dead. Falling
+            # back on any non-zero status reopened the picker after the user
+            # closed it, which looked like two windows.
+            case "$ferr" in
+                *"failed to connect"*) : ;;
+                *) exit "$frc" ;;
+            esac
+        fi
+
+        exec foot -a clip-term \
+            -o font="VictorMono Nerd Font:size=14.0:style=Bold" \
+            -o pad=14x14 \
+            -w 1900x1160 \
+            "$HOME/.local/bin/screenshot-picker" --target-id="${TARGET_ID:-}" --target-app="${TARGET_APP:-}"
+        ;;
+
+    snip)
+        # Only fullscreen Caps+Space captures enter the queue.
+        exec "$HOME/.local/bin/screenshot-region" --clipboard-only
+        ;;
+
+    paste)
+        mapfile -t shots < <(find "$BUF_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | sort -V)
+        count="${#shots[@]}"
+
+        if [ "$count" -eq 0 ]; then
+            notify-send -a "Screenshot Buffer" -t 1500 -u low -i camera-photo \
+                "Buffer Empty" "No screenshots in queue to paste."
+            exit 0
+        fi
+
+        # Lock to avoid clipboard watcher feedback loop
+        exec 8>"$BUF_DIR/.maintenance.lock"
+        flock 8
+
+        # Wait for physical modifiers to be released
+        sleep 0.2
+
+        for img in "${shots[@]}"; do
+            [ -f "$img" ] || continue
+            wl-copy -t image/png < "$img"
+            sleep 0.1
+            "$HOME/.local/bin/wtype-paste" 2>/dev/null || true
+            sleep 0.35
+        done
+
+        # Move pasted screenshots to archive
+        mv "${shots[@]}" "$ARCHIVE_DIR/" 2>/dev/null || true
+
+        # Release before maintenance.
+        flock -u 8
+        "$MAINTAIN" prune
+
+        notify-send -a "Screenshot Buffer" -t 1500 -i edit-paste \
+            "Batch Paste Complete" "Pasted $count screenshot(s) in sequence."
+        ;;
+
+    stitch)
+        mapfile -t shots < <(find "$BUF_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | sort -V)
+        count="${#shots[@]}"
+
+        if [ "$count" -eq 0 ]; then
+            notify-send -a "Screenshot Buffer" -t 1500 -u low -i camera-photo \
+                "Buffer Empty" "No screenshots in queue to stitch."
+            exit 0
+        fi
+
+        exec 8>"$BUF_DIR/.maintenance.lock"
+        flock 8
+
+        STITCH_FILE="$BUF_DIR/stitched_$(date +%s%N).png"
+        if [ "$count" -eq 1 ]; then
+            cp "${shots[0]}" "$STITCH_FILE"
+        else
+            magick "${shots[@]}" -append "$STITCH_FILE" 2>/dev/null || true
+        fi
+
+        sleep 0.2
+        wl-copy -t image/png < "$STITCH_FILE"
+        sleep 0.1
+        "$HOME/.local/bin/wtype-paste" 2>/dev/null || true
+
+        mv "${shots[@]}" "$ARCHIVE_DIR/" 2>/dev/null || true
+        mv "$STITCH_FILE" "$ARCHIVE_DIR/" 2>/dev/null || true
+        flock -u 8
+        "$MAINTAIN" prune
+
+        notify-send -a "Screenshot Buffer" -t 1500 -i edit-paste \
+            "Stitched Paste Complete" "Pasted $count screenshot(s) merged into one image."
+        ;;
+
+    clear)
+        "$MAINTAIN" clear
+        ;;
+
+    toggle)
+        # Compatibility: existing toggle chords opt out/in of Caps+Space only.
+        if [ -f "$BUF_DIR/.disabled" ]; then
+            rm -f "$BUF_DIR/.disabled"
+            title="Buffer Mode: ON"
+            message="Caps+Space adds screenshots to the buffer."
+        else
+            touch "$BUF_DIR/.disabled"
+            title="Buffer Mode: OFF"
+            message="Caps+Space copies to clipboard only."
+        fi
+        notify-send -a "Screenshot Buffer" -t 1500 -u low -i camera-photo \
+            -h string:x-dunst-stack-tag:screenshot-buffer-mode "$title" "$message" 2>/dev/null || true
+        ;;
+
+    view)
+        mapfile -t shots < <(find "$BUF_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | sort -V)
+        if [ "${#shots[@]}" -eq 0 ]; then
+            notify-send -a "Screenshot Buffer" -t 1200 -i image-x-generic \
+                "Buffer Empty" "No screenshots in queue to view."
+        else
+            exec imv "${shots[@]}"
+        fi
+        ;;
+
+    restore)
+        mapfile -t archived < <(find "$ARCHIVE_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | sort -V)
+        if [ "${#archived[@]}" -eq 0 ]; then
+            notify-send -a "Screenshot Buffer" -t 1200 -i edit-undo \
+                "No Archive" "No recent batch found to restore."
+        else
+            mv "${archived[@]}" "$BUF_DIR/" 2>/dev/null || true
+            "$MAINTAIN" prune
+            count=$(find "$BUF_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | wc -l)
+            notify-send -a "Screenshot Buffer" -t 1500 -i edit-undo \
+                "Buffer Restored" "Restored $count screenshot(s) to queue."
+        fi
+        ;;
+
+    status)
+        count=$(find "$BUF_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | wc -l)
+        auto_mode="Enabled (Caps+Space only)"
+        [ ! -f "$BUF_DIR/.disabled" ] || auto_mode="Disabled"
+        printf "Queue Count: %s\nAuto-Buffer: %s\nDirectory: %s\n" "$count" "$auto_mode" "$BUF_DIR"
+        ;;
+
+    *)
+        printf "Usage: screenshot-buffer {snip|paste|stitch|clear|toggle|view|restore|status}\n"
+        exit 1
+        ;;
+esac

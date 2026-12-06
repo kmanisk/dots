@@ -19,7 +19,18 @@
       "backgrounds/02-sector-c.jpg",
       "backgrounds/03-hazard.jpg",
       "backgrounds/04-resonance.jpg",
-      "backgrounds/05-blueprint.jpg"
+      "backgrounds/05-blueprint.jpg",
+      "backgrounds/06-lambda-complex.jpg",
+      "backgrounds/07-terminal.jpg",
+      "backgrounds/08-corner-mark.jpg",
+      "backgrounds-vertical/01-facility-emblem.jpg",
+      "backgrounds-vertical/02-sector-c.jpg",
+      "backgrounds-vertical/03-hazard.jpg",
+      "backgrounds-vertical/04-resonance.jpg",
+      "backgrounds-vertical/05-blueprint.jpg",
+      "backgrounds-vertical/06-lambda-complex.jpg",
+      "backgrounds-vertical/07-terminal.jpg",
+      "backgrounds-vertical/08-corner-mark.jpg"
     ]
   },
   "authored": {
@@ -76,7 +87,7 @@
     "BASE0C": "#2ec4b6",
     "BASE0D": "#4a6fa5",
     "BASE0E": "#a67ab8",
-    "BASE0F": "#6b4423"
+    "BASE0F": "#8a582d"
   },
   "base_30": {
     "baby_pink": "#a67ab8",
@@ -183,7 +194,7 @@
     "semantic": {
       "accent": "#f2a900",
       "background": "#141410",
-      "border": "#4a4636",
+      "border": "#67624c",
       "bright_foreground": "#f2efe4",
       "dark_background": "#0a0a08",
       "dark_foreground": "#6e6a5c",
@@ -224,14 +235,14 @@
       "BASE0C": "#2ec4b6",
       "BASE0D": "#4a6fa5",
       "BASE0E": "#a67ab8",
-      "BASE0F": "#6b4423"
+      "BASE0F": "#8a582d"
     }
   },
   "schema": 1,
   "semantic": {
     "accent": "#f2a900",
     "background": "#141410",
-    "border": "#4a4636",
+    "border": "#67624c",
     "bright_foreground": "#f2efe4",
     "dark_background": "#0a0a08",
     "dark_foreground": "#6e6a5c",
@@ -255,10 +266,9 @@
     "author": "Shiver-dev01",
     "branch": "main",
     "commit": "fa3f2c19fc596fd9f3ca242a54797cdffee608f9",
-    "imported_at": "2026-11-01T01:59:10.110019",
+    "imported_at": "2026-11-02T23:27:15.771115",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/Shiver-dev01/omarchy-black-mesa-theme"
   },
   "type": "dark"

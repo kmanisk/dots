@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Local Foto selector adapter. Preserve existing callers and exit codes.
+set -u
+original=()
+for arg in "$@"; do
+    case "$arg" in --icons) ;; *) original+=("$arg");; esac
+done
+fallback() { exec /usr/bin/fuzzel "${original[@]}"; }
+bin="$HOME/.local/libexec/foto-theme/foto"
+[ "${MENU_BACKEND:-foto}" = foto ] && [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$bin" ] || fallback
+args=(--desktop)
+font=13
+icons=0
+prompt_only=0
+dmenu=0
+only_match=0
+while IFS= read -r line; do
+    if [[ "$line" =~ ^font=.*:size=([0-9]+)$ ]]; then
+        font="${BASH_REMATCH[1]}"
+        break
+    fi
+done < "$HOME/.config/fuzzel/scale.conf"
+while (($#)); do
+    case "$1" in
+        --icons) icons=1; shift ;;
+        --dmenu) dmenu=1; shift ;;
+        --only-match) only_match=1; shift ;;
+        --index) args+=(--index); only_match=1; shift ;;
+        --multi-select) args+=(--multi-select); only_match=1; shift ;;
+        --no-mouse) args+=(--no-mouse); only_match=1; shift ;;
+        --no-sort) args+=(--no-sort); shift ;;
+        --minimal-lines|--no-run-if-empty|--no-exit-on-keyboard-focus-loss|--override=main.image-size-ratio=0|\
+--override='key-bindings.execute=Return KP_Enter'|--override=key-bindings.execute-input=none|\
+--override=key-bindings.execute-or-next=none|--override=key-bindings.next-with-wrap=Tab|\
+--override=key-bindings.expunge=none|--override=key-bindings.delete-next-word=none) shift ;;
+        --anchor=bottom|--bottom) args+=(--bottom); shift ;;
+        --y-margin=5) shift ;;
+        --prompt-only)
+            (($# >= 2)) || fallback
+            prompt_only=1; args+=("$1" "$2"); shift 2 ;;
+        --prompt-only=*) prompt_only=1; args+=("$1"); shift ;;
+        --prompt|--lines|--select-index|--mesg|--search|--custom-key)
+            (($# >= 2)) || fallback
+            args+=("$1" "$2"); shift 2 ;;
+        --prompt=*|--lines=*|--select-index=*|--mesg=*|--search=*|--custom-key=*) args+=("$1"); shift ;;
+        --override=key-bindings.custom-[1-9]=*)
+            spec="${1#--override=key-bindings.custom-}"
+            code="${spec%%=*}"
+            read -r -a keys <<< "${spec#*=}"
+            for chord in "${keys[@]}"; do
+                chord="${chord//Mod1+/Alt+}"
+                args+=(--custom-key "$((code + 9)):$chord")
+            done
+            shift ;;
+        --width)
+            (($# >= 2)) && [[ "$2" =~ ^[1-9][0-9]{0,2}$ ]] || fallback
+            args+=(--width "$(( $2 * 336 * font / (36 * 13) ))"); shift 2 ;;
+        --width=*)
+            width="${1#*=}"
+            [[ "$width" =~ ^[1-9][0-9]{0,2}$ ]] || fallback
+            args+=(--width "$(( width * 336 * font / (36 * 13) ))"); shift ;;
+        *) fallback ;;
+    esac
+done
+if ((prompt_only == 0)); then
+    ((dmenu == 1)) || fallback
+    args+=(--dmenu)
+fi
+((only_match == 0)) || args+=(--only-match)
+((icons == 1)) || args+=(--no-icons)
+exec "$bin" "${args[@]}"

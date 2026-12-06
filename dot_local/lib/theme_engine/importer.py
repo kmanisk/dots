@@ -233,16 +233,7 @@ def colors_dict_to_base16(c):
     darker_bg = clean_hex(c.get("dark_background") or c.get("darker_background") or c.get("dark_bg") or c.get("color0") or bg)
     raw_sel = clean_hex(c.get("selection") or c.get("selection_background") or c.get("selected_bg") or c.get("color8", "#383838"))
     accent = clean_hex(c.get("accent") or c.get("color4") or "#58a6ff")
-    if relative_luminance(bg) < 0.35:
-        if relative_luminance(raw_sel) > 0.25:
-            selection = blend_colors(bg, accent, 0.14)
-        else:
-            selection = raw_sel
-    else:
-        if relative_luminance(raw_sel) < 0.40:
-            selection = blend_colors(bg, "#000000", 0.10)
-        else:
-            selection = raw_sel
+    selection = raw_sel
     muted = clean_hex(c.get("muted") or c.get("readable_muted") or c.get("color8", "#585858"))
     dark_fg = clean_hex(c.get("dark_foreground") or c.get("dark_fg") or c.get("color7") or muted)
     fg = clean_hex(c.get("foreground") or c.get("fg") or c.get("color7", "#e0e0e0"))
@@ -925,6 +916,81 @@ def build_authored_apps(repo_dir, candidates):
     return apps
 
 
+def retain_primary_ansi(apps, palette):
+    """Keep authored normal/bright terminal colors, filling only missing app roles."""
+    normal = ("black", "red", "green", "yellow", "blue", "magenta", "cyan", "white")
+    aliases = ["background", *normal[1:7], "foreground",
+               "dark_foreground", *("bright_"+k for k in normal[1:7]), "bright_foreground"]
+    colors = {}
+    for k in ("background", "foreground", "cursor", "selection", "selection_background", "selection_foreground"):
+        v = palette.get(k)
+        if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+            colors[k] = v.lower()
+    for i, alias in enumerate(aliases):
+        v = palette.get(f"color{i}") or palette.get(alias)
+        if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v):
+            colors[f"color{i}"] = v.lower()
+    if not any(k.startswith("color") for k in colors):
+        return
+    for app in ("alacritty", "kitty"):
+        target = apps.setdefault(app, {}).setdefault("colors", {})
+        for k, v in colors.items():
+            target.setdefault(k, v)
+
+
+def parse_foot_palette(filepath, mode=None):
+    """Read only native Foot color fields, not its configuration behavior."""
+    import configparser
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.read(filepath, encoding="utf-8")
+    preferred = ["colors-"+mode] if mode in ("light", "dark") else []
+    section = next((cp[k] for k in preferred+["colors", "colors-dark", "colors-light"] if cp.has_section(k)), None)
+    if section is None:
+        return {}
+    result = {}
+    for k, dest in (("background","background"), ("foreground","foreground"),
+                    ("selection-background","selection_background"),
+                    ("selection-foreground","selection_foreground"), ("urls","url_color")):
+        v = section.get(k, "").strip()
+        if re.fullmatch(r"#?[0-9a-fA-F]{6}", v):
+            result[dest] = "#"+v.lstrip("#").lower()
+    for i in range(16):
+        key = ("regular" if i<8 else "bright")+str(i%8)
+        v = section.get(key, "").strip()
+        if re.fullmatch(r"#?[0-9a-fA-F]{6}", v):
+            result[f"color{i}"] = "#"+v.lstrip("#").lower()
+    cursor = section.get("cursor", "").split()
+    if len(cursor)==2 and all(re.fullmatch(r"#?[0-9a-fA-F]{6}", v) for v in cursor):
+        result["cursor_text"], result["cursor"] = ("#"+v.lstrip("#").lower() for v in cursor)
+    return result
+
+
+def installed_app_profiles(apps, repo_dir, candidates, mode):
+    """Keep installed app profiles only; translate other terminal colors to Foot."""
+    commands = {"alacritty":"alacritty", "kitty":"kitty", "ghostty":"ghostty",
+                "btop":"btop", "cava":"cava", "mako":"mako"}
+    selected = {k:v for k,v in apps.items() if k in commands and shutil.which(commands[k])}
+    if "browser" in apps and any(shutil.which(x) for x in ("brave-origin","brave","chromium","google-chrome")):
+        selected["browser"] = apps["browser"]
+    if shutil.which("foot"):
+        colors = {}
+        # Earlier sources win. Uninstalled terminals contribute only portable
+        # color values, never their config files or separate app profiles.
+        for app in ("alacritty", "kitty", "ghostty"):
+            data = (apps.get(app) or {}).get("colors") or {}
+            for k,v in data.items():
+                if isinstance(v,str) and re.fullmatch(r"#[0-9a-fA-F]{6}",v):
+                    colors.setdefault({"cursor_text_color":"cursor_text","selection":"selection_background"}.get(k,k),v)
+        profile = {"colors":colors}
+        if candidates["foot"]:
+            relative = candidates["foot"][0]
+            colors.update(parse_foot_palette(os.path.join(repo_dir,relative),mode))
+            profile["source_file"] = relative
+        if colors:
+            selected["foot"] = profile
+    return selected
+
+
 def resolve_theme_palette(repo_dir, candidates):
     """
     Dynamically identifies the best palette source and enriches semantic tokens.
@@ -958,6 +1024,10 @@ def resolve_theme_palette(repo_dir, candidates):
         primary_path = candidates["ghostty"][0]
         primary_data = parse_ghostty_file(os.path.join(repo_dir, primary_path))
         format_desc = f"Ghostty Config ({primary_path})"
+    elif candidates["foot"]:
+        primary_path = candidates["foot"][0]
+        primary_data = parse_foot_palette(os.path.join(repo_dir, primary_path))
+        format_desc = f"Foot Config ({primary_path})"
     elif candidates["btop"]:
         primary_path = candidates["btop"][0]
         primary_data = parse_btop_file(os.path.join(repo_dir, primary_path))
@@ -1004,7 +1074,7 @@ def resolve_theme_palette(repo_dir, candidates):
     return primary_data, format_desc, mode, display_name
 
 
-def analyze_repository(repo_dir, git_url=None, owner="Unknown", repo_name=""):
+def analyze_repository(repo_dir, git_url=None, owner="Unknown", repo_name="", persist_preview=True, installed_only=False):
     """
     Analyzes the cloned repository:
       - Dynamically discovers palette across Omarchy root, subdirs, and terminal formats
@@ -1118,12 +1188,17 @@ def analyze_repository(repo_dir, git_url=None, owner="Unknown", repo_name=""):
     }
 
     apps = build_authored_apps(repo_dir, candidates)
+    retain_primary_ansi(apps, primary_data)
+    if installed_only:
+        apps = installed_app_profiles(apps, repo_dir, candidates, mode)
+        for key in ("alacritty", "kitty", "ghostty", "btop", "mako", "browser", "icons"):
+            capabilities[key] = key in apps
 
     # Previews. Use the expanded path for the local copy, but persist a
     # home-relative path in source metadata so catalog JSON stays portable.
     preview_dest = None
     preview_meta = None
-    if candidates["previews"]:
+    if persist_preview and candidates["previews"]:
         # Sort so preview.png / theme-preview come first
         candidates["previews"].sort(key=lambda p: (
             0 if "preview.png" in p.lower() else (1 if "theme-preview" in p.lower() else 2)
@@ -1169,7 +1244,7 @@ def analyze_repository(repo_dir, git_url=None, owner="Unknown", repo_name=""):
             "upstream_app_files": {
                 app: paths[0].replace("\\", "/")
                 for app, paths in candidates.items()
-                if app in {"alacritty", "kitty", "ghostty", "btop", "cava", "mako", "browser", "icons"} and paths
+                if app in {"alacritty", "kitty", "ghostty", "foot", "btop", "cava", "mako", "browser", "icons"} and paths and (not installed_only or app in apps)
             },
             "upstream_apps_version": 3,
         }
@@ -1285,6 +1360,7 @@ def import_git_theme(
     sync_cache=True,
     sync_source=True,
     commit=None,
+    installed_only=False,
 ):
     """
     Main transactional Git import pipeline.
@@ -1326,7 +1402,8 @@ def import_git_theme(
             except Exception:
                 pass
 
-        raw_theme, summary = analyze_repository(clone_dir, git_url=clean_url, owner=owner, repo_name=repo_name)
+        raw_theme, summary = analyze_repository(clone_dir, git_url=clean_url, owner=owner, repo_name=repo_name,
+                                                persist_preview=not (dry_run or info_only), installed_only=installed_only)
         raw_theme["source"]["commit"] = commit_sha
         raw_theme["source"]["branch"] = branch
 
@@ -1548,7 +1625,10 @@ def import_catalog(dry_run=False, limit=None):
     themes, source_url = fetch_official_catalog()
     print(f"Connected to catalog source ({source_url})")
 
+    from .retired import repository_key, retired_repositories
     full_catalog = list(themes)
+    retired = retired_repositories()
+    themes = [entry for entry in themes if repository_key(entry.get("repo")) not in retired]
     if limit:
         themes = themes[:limit]
 

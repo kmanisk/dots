@@ -7,7 +7,7 @@ Before=shutdown.target reboot.target halt.target exit.target
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/true
-ExecStop=%h/.local/bin/sway-session-save --all --quiet
+ExecStop=%h/.local/bin/sway-session-save --all --quiet --shutdown
 TimeoutStopSec=15
 
 [Install]

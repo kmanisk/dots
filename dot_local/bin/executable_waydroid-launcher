@@ -13,8 +13,14 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 CFG=/var/lib/waydroid/waydroid.cfg
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
-    echo "Usage: $(basename "$0") [package.name]  — ensure session, open full UI or app"
+    echo "Usage: $(basename "$0") [--ensure-only | package.name]  — ensure session, open full UI or app"
     exit 0
+fi
+ensure_only=0
+if [[ "${1:-}" == --ensure-only ]]; then
+    [[ $# -eq 1 ]] || exit 2
+    ensure_only=1
+    shift
 fi
 
 cfg_value() {
@@ -45,8 +51,192 @@ case "$MODE" in
     *) echo "Error: unsupported Waydroid NVIDIA mode '$MODE' in $CFG" >&2; exit 2 ;;
 esac
 
-# 1. Container daemon (LXC + binder). Passwordless sudo is configured locally.
+# 1. On-demand NVIDIA compatibility gate. If a host driver update invalidates
+# the selected mode, polkit-authorized setup can fall back to Venus.
+# Re-read the mode because recovery may switch native graphics to Venus.
+if ! "$HOME/.local/bin/waydroid-driver-ensure" --ensure; then
+    echo "Error: NVIDIA Waydroid recovery failed; see ~/.local/state/waydroid/driver-recovery.log" >&2
+    exit 1
+fi
+MODE="$(cfg_value nvidia_driver_mode)"
+MODE="${MODE:-nvidia-prolapse}"
+
+# 2. Detect the observed stale-session failure, not just a RUNNING flag.
+# On explicit user launch, recover only if Android's IP is UNKNOWN and there
+# is no Waydroid Sway surface. Do not interrupt active visible sessions or
+# headless sessions that still have a valid guest IP.
+sway_waydroid_surface() {
+    local socket tree
+    socket="$(find "/run/user/$(id -u)" -maxdepth 1 -type s -name 'sway-ipc.*.sock' -print -quit)"
+    [[ -S "$socket" ]] || return 2
+    command -v jq >/dev/null 2>&1 || return 2
+    tree="$(timeout 2 swaymsg -s "$socket" -t get_tree 2>/dev/null)" || return 2
+    jq -e 'any(.. | objects; (.app_id? // "" | ascii_downcase | startswith("waydroid")))' >/dev/null 2>&1 <<<"$tree"
+}
+
+stale_session_without_ui() {
+    local state surface_rc=0
+    # waydroid status auto-activates id.waydro.Container via D-Bus.
+    # Never query it before the cold-start mount migration.
+    systemctl is-active -q waydroid-container.service || return 1
+    state="$(waydroid status 2>/dev/null)" || return 1
+    grep -Eq '^Session:[[:space:]]*RUNNING' <<<"$state" || return 1
+    grep -Eq '^IP address:[[:space:]]*UNKNOWN' <<<"$state" || return 1
+    sway_waydroid_surface || surface_rc=$?
+    [[ "$surface_rc" -eq 1 ]]
+}
+
+if stale_session_without_ui; then
+    # Recheck after a brief interval so DHCP renewal is not mistaken for failure.
+    sleep 2
+    if stale_session_without_ui; then
+        echo "Waydroid is stale (running, IP unknown, no Sway window); doing a clean Waydroid-only restart..." >&2
+        mkdir -p "$HOME/.local/state/waydroid"
+        printf '%s %s\n' "$(date -Is)" 'Stale session observed; recovering on explicit user launch' >>"$HOME/.local/state/waydroid/session-recovery.log"
+        if ! "$HOME/.local/bin/waydroid-stop"; then
+            echo "Waydroid recovery: clean stop failed; refusing to start another container" >&2
+            exit 1
+        fi
+    fi
+fi
+
+# Mount the dedicated Games media library before LXC creates its mount namespace.
+# Never bind the whole Games partition, or write captures to the home filesystem.
+media_source="/mnt/Games/Other/Media"
+media_target="$HOME/.local/share/waydroid/data/media/0/Shared"
+if ! mountpoint -q /mnt/Games || [[ ! -d "$media_source" || -L "$media_source" || ! -d "$media_target" || -L "$media_target" ]]; then
+    echo "Waydroid: Games media partition or Shared target unavailable." >&2
+    exit 1
+fi
+# Serialize only host share preparation; never unmount an active container.
+prepare_host_media_share() (
+    exec 8>"${XDG_RUNTIME_DIR:-/run/user/$UID}/waydroid-media-host.lock"
+    flock -w 30 8 || return 1
+    # Non-activating checks: the D-Bus status API would restart the daemon.
+    container_stopped() {
+        [[ "$(systemctl show waydroid-container.service -p ActiveState --value)" == inactive &&
+           "$(systemctl show waydroid-container.service -p MainPID --value)" == 0 ]] || return 1
+        [[ "$(timeout 5s sudo -n lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH)" == STOPPED ]]
+    }
+    container_running() {
+        systemctl is-active -q waydroid-container.service &&
+            [[ "$(timeout 5s sudo -n lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH)" == RUNNING ]]
+    }
+    # Old shared-propagation mounts created read-only Windows aliases on
+    # the original media tree. Check exact identities before removing them.
+    legacy_windows_aliases() {
+        local action="$1" name source alias mounts
+        for name in Pictures Videos Movies; do
+            alias="$media_source/Windows/$name"
+            mountpoint -q "$alias" || continue
+            case "$name" in
+                Movies) source=/mnt/windows/Movies ;;
+                *) source="/mnt/windows/Users/Administrator/$name" ;;
+            esac
+            [[ ! -L "$alias" && "$source" -ef "$alias" ]] || return 1
+            mounts="$(findmnt -R -M "$alias" -n -l -o TARGET)" || return 1
+            [[ "$mounts" == "$alias" ]] || return 1
+            if [[ "$action" == detach ]]; then
+                container_stopped || return 1
+                sudo -n umount -- "$alias" || return 1
+                mountpoint -q "$alias" && return 1
+            fi
+        done
+        return 0
+    }
+    if mountpoint -q "$media_target"; then
+        [[ "$media_source" -ef "$media_target" ]] || return 1
+        case "$(stat -c %g "$media_target")" in
+            1023) ;;
+            1000)
+                if container_stopped; then
+                    # Only dismantle the known bind tree, never the source volumes.
+                    local mounted child source
+                    mounted="$(findmnt -R -M "$media_target" -n -l -o TARGET)" || return 1
+                    while IFS= read -r child; do
+                        case "$child" in
+                            "$media_target") continue ;;
+                            "$media_target/Windows/Pictures") source=/mnt/windows/Users/Administrator/Pictures ;;
+                            "$media_target/Windows/Videos") source=/mnt/windows/Users/Administrator/Videos ;;
+                            "$media_target/Windows/Movies") source=/mnt/windows/Movies ;;
+                            *) echo "Unknown nested mount: $child" >&2; return 1 ;;
+                        esac
+                        [[ "$source" -ef "$child" ]] || return 1
+                    done <<<"$mounted"
+                    legacy_windows_aliases check || return 1
+                    while IFS= read -r child; do
+                        [[ "$child" == "$media_target" ]] && continue
+                        mountpoint -q "$child" || continue
+                        container_stopped || return 1
+                        sudo -n umount -- "$child" || return 1
+                    done <<<"$mounted"
+                    legacy_windows_aliases detach || return 1
+                    container_stopped || return 1
+                    sudo -n umount -- "$media_target" || return 1
+                elif container_running; then
+                    # Preserve an already-running legacy session, but never
+                    # start a new container on the old mapping.
+                    echo "Waydroid: active legacy share retained until clean stop." >&2
+                else
+                    echo "Waydroid: cannot verify a safe stopped state for media migration." >&2
+                    return 1
+                fi
+                ;;
+            *) echo "Unexpected media mount group" >&2; return 1 ;;
+        esac
+    fi
+    if ! mountpoint -q "$media_target"; then
+        container_stopped || return 1
+        legacy_windows_aliases check || return 1
+        legacy_windows_aliases detach || return 1
+        "$HOME/.local/bin/waydroid-media-bind" "$media_source" "$media_target" || return 1
+    fi
+    # Pre-mount the optional Windows roots before LXC starts, so guest scans
+    # see the same storage tree on every clean launch.
+    "$HOME/.local/bin/waydroid-windows-share" --host-only || return 1
+    local gid
+    gid="$(stat -c %g "$media_target")" || return 1
+    if [[ "$gid" == 1023 ]]; then
+        [[ "$(findmnt -n -M "$media_target" -o PROPAGATION)" == private ]] || return 1
+        local name
+        for name in Pictures Videos Movies; do
+            if mountpoint -q "$media_source/Windows/$name"; then
+                echo "Waydroid: unexpected Windows mount alias in source tree." >&2
+                return 1
+            fi
+        done
+    else
+        [[ "$gid" == 1000 ]] && container_running || return 1
+    fi
+    mkdir -p "$HOME/.local/state/waydroid"
+    printf '%s host share ready: gid=%s\n' "$(date -Is)" "$gid" >>"$HOME/.local/state/waydroid/media-startup.log"
+)
+# Reconcile owning-group permissions on the original NTFS paths, rather than
+# depending on named ACLs. Maintain the legacy ACLs only for an active old bind.
+media_acl_changed=0
+reconcile_media_permissions() {
+    local output
+    local args=()
+    if mountpoint -q "$media_target" && [[ "$(stat -c %g "$media_target")" == 1000 ]]; then
+        args+=(--legacy)
+    fi
+    output="$("$HOME/.local/bin/waydroid-media-permissions" "${args[@]}")" || return 1
+    printf '%s\n' "$output" >&2
+    if grep -Eq '^MEDIA_ACL_CHANGED=[1-9][0-9]*$' <<<"$output"; then media_acl_changed=1; fi
+}
+# Repair permissions before boot; check again after the mount tree is established.
+reconcile_media_permissions || exit 1
+prepare_host_media_share || {
+    echo "Waydroid: media host mount preparation failed; refusing an incomplete startup." >&2
+    exit 1
+}
+
+# 3. Container daemon (LXC + binder). Passwordless sudo is configured locally.
 if ! systemctl is-active -q waydroid-container.service 2>/dev/null; then
+    [[ "$(stat -c %g "$media_target")" == 1023 ]] || {
+        echo "Waydroid: refusing cold start with legacy media mapping." >&2
+        exit 1
+    }
     sudo systemctl start waydroid-container.service
     sleep 2
 fi
@@ -61,11 +251,61 @@ else
     systemctl --user stop wd-venus.service >/dev/null 2>&1 || true
 fi
 
+# Android vold uses a non-recursive bind for emulated storage.
+# Restore the backing view as soon as vold mounts it, before the app bridge.
+# A later check still verifies that the public FUSE view is ready.
+ensure_media_fuse_share() (
+    local raw=/data/media/0/Shared
+    local backing=/mnt/pass_through/0/emulated/0/Shared
+    local expected identities raw_id backing_id entries mounts visible parents early
+    early="${1:-}"
+    expected="$(stat -c %d:%i:%g "$media_target")" || return 1
+    exec 9>"${XDG_RUNTIME_DIR:-/run/user/$UID}/waydroid-media-share.lock"
+    flock -w 5 9 || return 1
+    guest() { timeout 4s sudo -n waydroid shell -- "$@"; }
+    local deadline=$((SECONDS + 30))
+    while (( SECONDS < deadline )); do
+        identities="$(guest stat -c %d:%i:%g "$raw" "$backing" 2>/dev/null)" || identities=""
+        raw_id="$(head -n 1 <<<"$identities")"
+        backing_id="$(sed -n '2p' <<<"$identities")"
+        if [[ "$raw_id" == "$expected" && "$backing_id" == "$expected" ]]; then
+            visible="$(guest ls -d /sdcard/Shared/Screenshots 2>/dev/null)" || visible=""
+            [[ "$early" == "early" || "$visible" == "/sdcard/Shared/Screenshots" ]] && return 0
+        elif [[ "$raw_id" == "$expected" && "$backing_id" =~ ^[0-9]+:[0-9]+:[0-9]+$ ]]; then
+            mounts="$(guest cat /proc/self/mountinfo)" || return 1
+            # Do not attach to a directory that vold will subsequently cover.
+            parents="$(guest stat -c %d:%i /data/media /mnt/pass_through/0/emulated 2>/dev/null)" || parents=""
+            if ! grep -Fq " /mnt/pass_through/0/emulated " <<<"$mounts" || [[ -z "$parents" || "$(head -n 1 <<<"$parents")" != "$(sed -n '2p' <<<"$parents")" ]]; then
+                sleep 0.25
+                continue
+            fi
+            if grep -Fq " $backing " <<<"$mounts"; then
+                echo "Waydroid: unexpected mount at $backing" >&2
+                return 1
+            fi
+            entries="$(guest ls -A "$backing")" || return 1
+            if [[ -n "$entries" ]]; then
+                echo "Waydroid: refusing to hide existing Shared data" >&2
+                return 1
+            fi
+            guest mount --bind "$raw" "$backing" || return 1
+        fi
+        sleep 0.25
+    done
+    return 1
+)
+
 # 3. Start the user session. Keep the startup log so failures are actionable.
 if ! waydroid status 2>/dev/null | grep -q 'Session:.*RUNNING'; then
     session_log="$(mktemp -t waydroid-session.XXXXXX.log)"
     trap 'rm -f "${session_log:-}"' EXIT
     setsid -f waydroid session start >"$session_log" 2>&1 < /dev/null
+
+    # Try the backing bind before waiting for the platform/app service.
+    # The regular readiness check below handles slower cold boots.
+    if ensure_media_fuse_share early; then
+        "$HOME/.local/bin/waydroid-windows-share" --early || true
+    fi
 
     for _ in $(seq 1 30); do
         waydroid status 2>/dev/null | grep -q 'Session:.*RUNNING' && break
@@ -94,6 +334,84 @@ if ! timeout 1 waydroid app list >/dev/null 2>&1; then
     echo "Error: Waydroid client bridge did not become ready (mode: $MODE)." >&2
     command -v notify-send >/dev/null 2>&1 && notify-send -u critical "Waydroid failed to become ready" "Mode: $MODE. Run waydroid-launcher from a terminal for details." || true
     exit 1
+fi
+
+media_ready=1
+if ! reconcile_media_permissions; then
+    media_ready=0
+    echo "Waydroid: permission reconciliation failed; skipping media index refresh." >&2
+fi
+if ! ensure_media_fuse_share; then
+    media_ready=0
+    echo "Waydroid: Shared media is not available in Android storage." >&2
+    notify-send -u normal "Waydroid" "Shared media unavailable; check launcher output." 2>/dev/null || true
+fi
+
+# Optional writable Windows media share; failure does not block Android.
+if ! "$HOME/.local/bin/waydroid-windows-share"; then
+    media_ready=0
+    notify-send -u normal "Waydroid" "Windows media share unavailable; see launcher output." 2>/dev/null || true
+fi
+
+# Reconcile the index once per verified mount generation. Startup's mounted-volume
+# scan can race the nested Shared bind and discard otherwise valid media rows.
+# Do not scan a missing/foreign share or a temporarily absent Windows volume.
+refresh_shared_media_index() (
+    local runtime="${XDG_RUNTIME_DIR:-/run/user/$UID}" signature previous output
+    local stamp="$runtime/waydroid-shared-media-index.stamp"
+    [[ "$media_ready" == 1 ]] || return 1
+    if [[ -d "$media_source/Windows" ]] && ! mountpoint -q /mnt/windows; then return 1; fi
+    exec 9>"$runtime/waydroid-shared-media-index.lock"
+    if [[ "$ensure_only" == 1 ]]; then
+        flock -w 5 9 || return 1
+    else
+        flock -n 9 || return 0
+    fi
+    signature="$(systemctl show waydroid-container.service -p MainPID -p ActiveEnterTimestampMonotonic)
+$(timeout 5s sudo -n waydroid shell -- cat /proc/self/mountinfo | grep -F ' /mnt/pass_through/0/emulated/0/Shared ')"
+    [[ "$signature" == *" /mnt/pass_through/0/emulated/0/Shared "* ]] || return 1
+    previous="$(cat "$stamp" 2>/dev/null || true)"
+    if [[ "$previous" == "$signature" && "$media_acl_changed" != 1 ]]; then
+        if [[ -x "$HOME/.local/bin/waydroid-media-scan" ]]; then
+            "$HOME/.local/bin/waydroid-media-scan" --changed >/dev/null 2>&1 || true
+        fi
+        return 0
+    fi
+    local sub out
+    for sub in Screenshots Videos Recordings Photos AndroidMedia Surya Windows phone_photos; do
+        [[ -d "$media_source/$sub" ]] || continue
+        out="$(timeout -k 5s 150s sudo -n waydroid shell -- content call --uri content://media --method scan_file --arg "/storage/emulated/0/Shared/$sub" 2>&1)" || return 1
+        [[ "$out" == *'Result: Bundle['* && "$out" != *Exception* ]] || return 1
+    done
+    printf '%s\n' "$signature" >"$stamp"
+    touch "$runtime/waydroid-media-scan.stamp"
+)
+ensure_photos_media_appops() {
+    timeout 5s sudo -n waydroid shell -- sh -c '
+        if pm list packages com.google.android.apps.photos 2>/dev/null | grep -q "com.google.android.apps.photos"; then
+            cmd appops set com.google.android.apps.photos WRITE_MEDIA_IMAGES allow >/dev/null 2>&1 || true
+            cmd appops set com.google.android.apps.photos WRITE_MEDIA_VIDEO allow >/dev/null 2>&1 || true
+            cmd appops set com.google.android.apps.photos MANAGE_MEDIA allow >/dev/null 2>&1 || true
+        fi
+    ' >/dev/null 2>&1 || true
+}
+if [[ "$media_ready" == 1 ]]; then
+    ensure_photos_media_appops
+fi
+index_ready=1
+if [[ "$ensure_only" == 1 ]]; then
+    if [[ "$media_ready" == 1 ]] && ! refresh_shared_media_index; then
+        index_ready=0
+        echo "Waydroid: shared media index refresh deferred or unsuccessful." >&2
+    fi
+    [[ "$media_ready" == 1 && "$index_ready" == 1 ]] || exit 1
+    exit 0
+fi
+
+# Run the MediaStore scan asynchronously for UI launches so show-full-ui opens
+# immediately after mounts and AppOps are verified.
+if [[ "$media_ready" == 1 ]]; then
+    refresh_shared_media_index </dev/null >/dev/null 2>&1 &
 fi
 
 # 5. Open UI or requested app. Waydroid may replace/destroy its Wayland surface

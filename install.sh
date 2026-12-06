@@ -5,7 +5,7 @@
 # ==============================================================================
 set -euo pipefail
 
-REPO_URL="https://github.com/kmanisk/tufdots.git"
+REPO_URL="https://github.com/kmanisk/dots.git"
 
 if [ ! -f /etc/arch-release ]; then
     echo "ERROR: tufdots supports Arch/CachyOS only." >&2
@@ -32,10 +32,10 @@ paru -S --needed --noconfirm chezmoi age
 # 4. Pre-seed chezmoi config so `init --apply` picks the right machine profile
 mkdir -p "$HOME/.config/chezmoi"
 if [ ! -f "$HOME/.config/chezmoi/chezmoi.toml" ]; then
-    cat > "$HOME/.config/chezmoi/chezmoi.toml" <<'EOF'
+    cat > "$HOME/.config/chezmoi/chezmoi.toml" <<EOF
 encryption = "age"
 [age]
-    identity = "/home/onyx/.config/chezmoi/key.txt"
+    identity = "$HOME/.config/chezmoi/key.txt"
     recipient = "age1shu7a5lx3puszpg9r9e39u2t2a6yl3mvnfezhsulfze8335k9fhslf8x78"
 
 [data]

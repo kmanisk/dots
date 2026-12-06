@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Register non-Steam games through one wrapper, never generate per-game runners.
+set -euo pipefail
+usage(){
+    cat <<'EOF'
+Usage: proton-add-game [OPTIONS] <GAME.EXE|DIRECTORY> [TITLE]
+  -p, --perf           Opt in to ASUS Performance for this game
+  -m, --mangohud       Enable MangoHud (already default for new games)
+      --no-mangohud    Disable MangoHud for incompatible games
+  -l, --lsfg 2x|3x|4x  Override default LSFG 2x multiplier
+      --no-lsfg        Disable LSFG for incompatible games
+      --prefix NAME    Compatibility prefix override (default: title slug)
+      --appid ID       Override Steam AppID metadata
+      --ge|--slr|--exp Select a Proton runner
+      --nvapi          Allow NVIDIA NVAPI for games needing DLSS
+      --dry-run        Display entry; do not modify files
+EOF
+}
+fail(){ printf 'proton-add-game: %s\n' "$*" >&2;exit 2; }
+needarg(){ (($#>=2)) && [[ -n "$2" && "$2" != -* ]] || fail "missing argument after $1"; }
+perf=0;mango=1;lsfg='2x';prefix='';appid='';runner='';nvapi=0;dry=0;pos=()
+while (($#));do
+ case "$1" in
+ -h|--help) usage;exit 0;;
+ -p|--perf)perf=1;shift;;
+ -m|--mangohud)mango=1;shift;;
+ --no-mangohud)mango=0;shift;;
+ --no-lsfg)lsfg='';shift;;
+ -l|--lsfg|--prefix|--appid)
+    needarg "$@"
+    case "$1" in -l|--lsfg)lsfg=$2;;--prefix)prefix=$2;;--appid)appid=$2;;esac;shift 2;;
+ --lsfg=*)lsfg=${1#*=};shift;;
+ --prefix=*)prefix=${1#*=};shift;;
+ --appid=*)appid=${1#*=};shift;;
+ --ge|--slr|--exp)runner=$1;shift;;
+ --nvapi)nvapi=1;shift;;
+ --dry-run)dry=1;shift;;
+ -*)fail "unknown option $1";;
+ *)pos+=("$1");shift;;
+ esac
+done
+((${#pos[@]}>=1 && ${#pos[@]}<=2)) || { usage >&2;fail 'expected path and optional title'; }
+case "$lsfg" in ''|2|3|4|2x|3x|4x):;; *)fail 'LSFG multiplier must be 2x, 3x or 4x';;esac
+[[ -z "$appid" || "$appid" =~ ^[0-9]+$ ]] || fail 'Steam AppID must be numeric'
+path=$(realpath -e -- "${pos[0]}") || fail "path not found: ${pos[0]}"
+if [[ -d "$path" ]]; then
+ mapfile -d '' -t candidates < <(find "$path" -maxdepth 3 -type f -iname '*.exe' \
+  ! -iname '*unins*' ! -iname '*setup*' ! -iname '*install*' ! -iname '*crash*' \
+  ! -iname '*redist*' ! -iname '*vcredist*' ! -iname '*update*' -print0)
+ ((${#candidates[@]})) || fail "no game exe in $path"
+ if ((${#candidates[@]}==1));then path=${candidates[0]}
+ else
+   printf 'Multiple candidate executables:\n' >&2
+   for i in "${!candidates[@]}";do printf '[%d] %s\n' "$((i+1))" "${candidates[i]}" >&2;done
+   [[ -t 0 ]] || fail 'ambiguous folder: supply an explicit .exe (noninteractive registration cannot prompt)'
+   read -r -p "Select [1-${#candidates[@]}]: " index
+   [[ "$index" =~ ^[0-9]+$ ]] && ((index>=1 && index<=${#candidates[@]})) || fail 'invalid selection'
+   path=${candidates[index-1]}
+ fi
+fi
+[[ -f "$path" && "${path,,}" == *.exe ]] || fail "not a Windows executable: $path"
+exe=$(realpath -e -- "$path")
+if ((${#pos[@]}==2));then title=${pos[1]}
+else
+    title=$(basename "$(dirname "$exe")")
+    case "${title,,}" in bin|bin64|win64|x64|shipping|binaries)
+      title=$(basename "$(dirname "$(dirname "$exe")")");;
+    esac
+fi
+[[ -n "$title" && "$title" != *'|'* && "$title" != *$'\n'* && "$title" != *$'\r'* ]] || fail 'title must be nonempty and cannot contain | or newlines'
+slug=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g;s/^-+|-+$//g')
+[[ -n "$slug" ]] || fail 'title cannot form a safe prefix name'
+[[ -n "$prefix" ]] || prefix=$slug
+
+args=(nonsteam-run)
+((perf)) && args+=(--perf)
+((mango)) && args+=(--mangohud)
+[[ -z "$lsfg" ]] || args+=(--lsfg "$lsfg")
+[[ -z "$appid" ]] || args+=(--appid "$appid")
+[[ -z "$runner" ]] || args+=("$runner")
+((nvapi)) && args+=(--nvapi)
+args+=(--prefix "$prefix" "$exe")
+# Validates all flags, runner presence, prefix safely and executable, no side effects.
+"$HOME/.local/bin/nonsteam-run" --dry-run "${args[@]:1}" >/dev/null || fail 'launcher preflight failed'
+printf -v cmd '%q ' "${args[@]}";cmd=${cmd% }
+if ((dry));then printf 'TITLE=%s\nEXE=%s\nCOMMAND=%s\n' "$title" "$exe" "$cmd";exit 0;fi
+
+registry="$HOME/.config/rofi/custom-games.list"
+source_registry="$HOME/.local/share/chezmoi/dot_config/rofi/custom-games.list"
+[[ -e "$source_registry" ]] || source_registry="$HOME/.local/share/chezmoi/dot_config/rofi/private_custom-games.list"
+appdir="$HOME/.local/share/applications"
+desktop="$appdir/proton-$slug.desktop"
+# Do not clobber hand-maintained desktop launchers.
+if [[ -e "$desktop" ]] && ! grep -qE '^(X-NonSteam-Managed=true|Comment=Launch .* via nonsteam-run)$' "$desktop";then
+ fail "desktop entry exists and is not ours: $desktop"
+fi
+mkdir -p -- "$(dirname "$registry")" "$appdir"
+# Preserve chezmoi source as the canonical registry when both copies exist.
+if [[ -e "$source_registry" && -e "$registry" ]];then
+ cmp -s "$registry" "$source_registry" || fail 'source/live registry drift; reconcile manually before registration'
+fi
+# Use a direct .desktop Exec argv, not shell-escaping conventions.
+desktop_quote(){
+ # freedesktop Exec quoting differs from shell quoting; escape once here.
+ python3 -c 'import sys; s=sys.argv[1]; s=s.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`").replace("%", "%%"); print("\""+s+"\"", end="")' "$1"
+}
+dargs=("$HOME/.local/bin/nonsteam-run")
+((perf)) && dargs+=(--perf)
+((mango)) && dargs+=(--mangohud)
+[[ -z "$lsfg" ]] || dargs+=(--lsfg "$lsfg")
+[[ -z "$appid" ]] || dargs+=(--appid "$appid")
+[[ -z "$runner" ]] || dargs+=("$runner")
+((nvapi)) && dargs+=(--nvapi)
+dargs+=(--prefix "$prefix" "$exe")
+line='';for a in "${dargs[@]}";do line+="$(desktop_quote "$a") ";done
+line=${line% }
+reglock="$registry.lock"
+exec {fd}>"$reglock";flock -x -w 3 "$fd" || fail 'registry busy'
+tmp=$(mktemp "$registry.tmp.XXXXXX");tdesk=$(mktemp "$appdir/.proton-$slug.XXXXXX.desktop")
+trap 'rm -f -- "$tmp" "$tdesk"' EXIT
+if [[ -f "$registry" ]];then
+ awk -F'|' -v title="$title" '$1!=title {print}' "$registry" > "$tmp"
+fi
+printf '%s|%s\n' "$title" "$cmd" >> "$tmp"
+cat > "$tdesk" <<EOF
+[Desktop Entry]
+Name=$title
+Comment=Launch $title via nonsteam-run
+Exec=$line
+Icon=input-gaming
+Terminal=false
+Type=Application
+Categories=Game;
+X-NonSteam-Managed=true
+EOF
+if command -v desktop-file-validate >/dev/null 2>&1;then
+ desktop-file-validate "$tdesk" || fail 'generated desktop entry failed validation'
+fi
+chmod 0644 "$tmp" "$tdesk"
+# Preserve source/live consistency: install from identical newly generated bytes.
+if [[ -e "$source_registry" ]];then install -m 0644 "$tmp" "$source_registry";fi
+mv -- "$tmp" "$registry"
+mv -- "$tdesk" "$desktop"
+printf 'Registered: %s\nMenu: %s\nDesktop: %s\nCommand: %s\n' "$title" "$registry" "$desktop" "$cmd"

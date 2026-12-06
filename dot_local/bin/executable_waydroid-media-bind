@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Group-only ID-mapped binds. Keep host UID and all other GIDs unchanged.
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin
+source_path="$1"
+target_path="$2"
+shared="$HOME/.local/share/waydroid/data/media/0/Shared"
+case "$source_path" in
+    /mnt/Games/Other/Media) expected="$shared"; volume=/mnt/Games ;;
+    /mnt/windows/Users/Administrator/Pictures) expected="$shared/Windows/Pictures"; volume=/mnt/windows ;;
+    /mnt/windows/Users/Administrator/Videos) expected="$shared/Windows/Videos"; volume=/mnt/windows ;;
+    /mnt/windows/Movies) expected="$shared/Windows/Movies"; volume=/mnt/windows ;;
+    *) echo "Refusing unapproved media source: $source_path" >&2; exit 1 ;;
+esac
+[[ "$target_path" == "$expected" && "$(findmnt -n -M "$volume" -o FSTYPE)" == ntfs3 &&
+   "$(realpath -e "$source_path")" == "$source_path" &&
+   "$(findmnt -n -T "$source_path" -o TARGET)" == "$volume" ]] || exit 1
+[[ "$(id -g)" == 1000 && "$(stat -c %g "$source_path")" == 1000 ]] || {
+    echo "Unexpected source group: $source_path" >&2; exit 1;
+}
+[[ -d "$source_path" && ! -L "$source_path" && -d "$target_path" && ! -L "$target_path" ]] || exit 1
+if mountpoint -q "$target_path"; then
+    [[ "$source_path" -ef "$target_path" && "$(stat -c %g "$target_path")" == 1023 ]] || {
+        echo "Foreign or legacy mount: $target_path" >&2; exit 1;
+    }
+    exit 0
+fi
+[[ -z "$(ls -A -- "$target_path")" ]] || {
+    echo "Refusing to hide existing files: $target_path" >&2; exit 1;
+}
+sudo -n mount --bind --map-users 0:0:4294967295 \
+    --map-groups 0:0:1000 --map-groups 1000:1023:1 \
+    --map-groups 1001:1001:22 --map-groups 1023:1000:1 \
+    --map-groups 1024:1024:4294966271 "$source_path" "$target_path"
+[[ "$source_path" -ef "$target_path" && "$(stat -c %g "$target_path")" == 1023 ]] || {
+    echo "ID-mapped bind verification failed: $target_path" >&2; exit 1;
+}
+# Prevent nested Windows binds from propagating into the original Games tree.
+# This changes only the new scoped bind, not the source volume.
+sudo -n mount --make-private "$target_path"
+[[ "$(findmnt -n -M "$target_path" -o PROPAGATION)" == private ]] || exit 1

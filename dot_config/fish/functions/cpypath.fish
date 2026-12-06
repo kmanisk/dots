@@ -1,8 +1,10 @@
-function cpypath --description "Copy absolute path to clipboard"
-    if test -e "$argv[1]"
-        realpath "$argv[1]" | tr -d '\n' | xclip -selection clipboard
-        echo "Path copied to clipboard!"
-    else
-        echo "Path does not exist: $argv[1]"
+function cpypath --description 'Copy absolute path to the Wayland clipboard'
+    if test (count $argv) -ne 1; or not test -e "$argv[1]"
+        echo 'Usage: cpypath EXISTING_PATH' >&2
+        return 1
     end
+    set -l resolved (realpath -- "$argv[1]"); or return $status
+    printf '%s' "$resolved" | clip
+    or return $status
+    echo 'Path copied to clipboard.'
 end

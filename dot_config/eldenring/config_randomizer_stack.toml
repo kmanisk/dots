@@ -9,6 +9,7 @@ external_dlls = [
     "Z:\\mnt\\Games\\NonSteamGames\\ELDEN RING\\randomizer\\dll\\RandomizerCrashFix.dll",
     "Z:\\mnt\\Games\\NonSteamGames\\ELDEN RING\\ModEngine2\\ModEngine-2.1.0.0-win64\\natives\\DelayedModLoader\\DelayedModLoader.dll",
     "Z:\\mnt\\Games\\NonSteamGames\\ELDEN RING\\ModEngine2\\ModEngine-2.1.0.0-win64\\natives\\MapForGoblins\\MapForGoblins.dll",
+    "Z:\\mnt\\Games\\NonSteamGames\\ELDEN RING\\ModEngine2\\ModEngine-2.1.0.0-win64\\natives\\TransmogrifyArmor\\ertransmogrify.dll",
 ]
 
 [extension.mod_loader]
@@ -16,4 +17,6 @@ enabled = true
 loose_params = false
 mods = [
     { enabled = true, name = "randomizer", path = "Z:\\mnt\\Games\\NonSteamGames\\ELDEN RING\\randomizer" },
+    { enabled = true, name = "better_hud", path = "Z:\\mnt\\Games\\NonSteamGames\\ELDEN RING\\ModEngine2\\ModEngine-2.1.0.0-win64\\better_hud" },
+    { enabled = true, name = "detailed_desc", path = "Z:\\mnt\\Games\\NonSteamGames\\ELDEN RING\\ModEngine2\\ModEngine-2.1.0.0-win64\\detailed_desc" },
 ]

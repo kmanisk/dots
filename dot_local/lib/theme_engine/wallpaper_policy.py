@@ -45,6 +45,48 @@ def repository_wallpapers_are_authoritative(theme: dict) -> bool:
     )
 
 
+# Distinctive authored collections: neither receive nor donate shared art.
+# Names and standalone repository identities are both protected.
+EXCLUSIVE_WALLPAPER_OWNERS = {
+    'batman': 'https://github.com/oldjobobo/omarchy-batman-theme',
+    'batou': 'https://github.com/hancore-linux/omarchy-batou-theme',
+    'bauhaus': 'https://github.com/somerocketeer/omarchy-bauhaus-theme',
+    'berserk-1997': 'https://github.com/gustavohariel/omarchy-berserk-1997-theme',
+    'black-mesa': 'https://github.com/shiver-dev01/omarchy-black-mesa-theme',
+    'blade-rainner': 'https://github.com/yumhum/omarchy-blade-rainner-theme',
+    'cathedral-of-static': 'https://github.com/leaflessbranch/omarchy-cathedral-of-static-theme',
+    'circuit-horizon': 'https://github.com/jennabrinning/omarchy-circuit-horizon-theme',
+    'eva-01': 'https://github.com/ql1max/omarchy-eva-01',
+    'greek-noir': 'https://github.com/hancore-linux/omarchy-greek-noir-theme',
+    'luna-xp': 'https://github.com/kyryl-bogach/omarchy-luna-xp-theme',
+    'matrix': 'https://github.com/bvisagie/omarchy-matrix-theme',
+    'omatrix': 'https://github.com/0x1ocean/omarchy-omatrix-theme',
+    'terminator': 'https://github.com/benwillems/omarchy-terminator-theme',
+    'the-impossible-hotel': 'https://github.com/leaflessbranch/omarchy-the-impossible-hotel-theme',
+    'the-matrix': 'https://github.com/cerealthriller/omarchy-the-matrix-theme',
+    'unit-eva-001': 'https://github.com/mmilei/omarchy-unit-eva-001-theme',
+    'van-gogh': 'https://github.com/nirmal314/omarchy-van-gogh-theme',
+    'vault': 'https://github.com/r-bart/omarchy-vault-theme',
+    'venice-from-above': 'https://github.com/mattbbia/venice-from-above',
+    'windows-dark-mode': 'https://github.com/oldjobobo/omarchy-windows-dark-mode-theme',
+    'winslow': 'https://github.com/chipkoziara/omarchy-winslow-theme',
+    'xenobotany-lab-no-7': 'https://github.com/leaflessbranch/omarchy-xenobotany-lab-no-7-theme',
+}
+# Change this token whenever the ownership rules change. Old indexes fail
+# closed until the ordinary offline maintenance rebuilds them.
+EXCLUSIVE_POLICY_TOKEN = "exclusive-collections-v1"  # gitleaks:allow (public cache schema version)
+
+
+def _exclusive_wallpaper_owner(theme_name: str, theme: dict) -> str | None:
+    repository = str((theme.get("source") or {}).get("repository") or "").casefold().rstrip("/")
+    repository = repository.removesuffix(".git").replace("https://www.github.com/", "https://github.com/")
+    key = compact_name(theme_name, donor=True)
+    for owner, source in EXCLUSIVE_WALLPAPER_OWNERS.items():
+        if key == compact_name(owner, donor=True) or repository == source:
+            return owner
+    return None
+
+
 def _wallpaper_candidates(theme: dict) -> list[str]:
     values = (theme.get("assets") or {}).get("wallpapers") or []
     if isinstance(values, str):
@@ -130,6 +172,9 @@ def _available_donors(cache_dir_value: str) -> tuple[tuple[str, dict], ...]:
     for path in sorted(cache_dir.glob("*.json")):
         donor = load_theme(path.stem, cache_dir)
         if not donor or not repository_wallpapers_are_authoritative(donor) or not _has_wallpapers(donor):
+            continue
+        # Exclusive collections must never participate in identity or semantic matching.
+        if _exclusive_wallpaper_owner(path.stem, donor):
             continue
         donors.append((path.stem, donor))
     return tuple(donors)
@@ -306,7 +351,8 @@ def resolve_omarchy_wallpaper_source_info(
             "kind": "none", "source_name": None, "source_theme": None,
             "style": None, "score": None,
         }
-    if repository_wallpapers_are_authoritative(theme) and _has_wallpapers(theme):
+    owner = _exclusive_wallpaper_owner(theme_name, theme)
+    if repository_wallpapers_are_authoritative(theme) and _has_wallpapers(theme) and (not owner or theme_name == owner):
         return {
             "kind": "own",
             "source_name": theme_name,
@@ -315,11 +361,26 @@ def resolve_omarchy_wallpaper_source_info(
             "score": 0.0,
         }
 
+    # A protected alias or missing original must never borrow a donor.
+    if owner:
+        return {
+            "kind": "none", "source_name": None, "source_theme": None,
+            "style": "exclusive", "score": None,
+        }
+
+    # Runtime shares individual locally profiled images, not donor collections.
+    # Own repositories remain authoritative, and solid-only themes opt out above.
+    if _load_preferences().get("shared_color_matching"):
+        return {
+            "kind": "none", "source_name": None, "source_theme": None,
+            "style": "local_color_matched", "score": None,
+        }
+
     aliases = _load_aliases()
     donor_name = aliases.get(normalized_slug(theme_name))
     if donor_name:
         donor = load_theme(donor_name, cache_dir)
-        if donor and repository_wallpapers_are_authoritative(donor) and _has_wallpapers(donor):
+        if donor and repository_wallpapers_are_authoritative(donor) and _has_wallpapers(donor) and not _exclusive_wallpaper_owner(donor_name, donor):
             return {
                 "kind": "alias",
                 "source_name": donor_name,

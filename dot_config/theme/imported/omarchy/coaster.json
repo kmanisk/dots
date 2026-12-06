@@ -69,7 +69,7 @@
     "BASE0C": "#33e4ff",
     "BASE0D": "#2e7fff",
     "BASE0E": "#b168ff",
-    "BASE0F": "#6b4550"
+    "BASE0F": "#845563"
   },
   "base_30": {
     "baby_pink": "#b168ff",
@@ -215,7 +215,7 @@
       "BASE0C": "#33e4ff",
       "BASE0D": "#2e7fff",
       "BASE0E": "#b168ff",
-      "BASE0F": "#6b4550"
+      "BASE0F": "#845563"
     }
   },
   "schema": 1,
@@ -244,10 +244,9 @@
     "author": "londospark",
     "branch": "main",
     "commit": "64be7fc44b63ef507956d3f86362c9811887436e",
-    "imported_at": "2026-11-01T01:59:25.268090",
+    "imported_at": "2026-11-02T23:17:28.084425",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/londospark/omarchy-coaster-theme"
   },
   "type": "dark"

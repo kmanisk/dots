@@ -19,7 +19,18 @@
       "backgrounds/02-cga-blob.png",
       "backgrounds/03-cga-extase.png",
       "backgrounds/04-cga-brawl.png",
-      "backgrounds/05-cga-space.png"
+      "backgrounds/05-cga-space.png",
+      "backgrounds/06-cga-knight.png",
+      "backgrounds/07-cga-faces.png",
+      "backgrounds/09-cga-lander.png",
+      "backgrounds/10-cga-alien.png",
+      "backgrounds/11-cga-fire.png",
+      "backgrounds/12-cga-ship.png",
+      "backgrounds/13-cga-bike.png",
+      "backgrounds/14-cga-balloon.png",
+      "backgrounds/15-cga-porsche.png",
+      "unlock.png",
+      "backgrounds/08-cga-portrait.png"
     ]
   },
   "authored": {
@@ -251,10 +262,9 @@
     "author": "tsak",
     "branch": "master",
     "commit": "caad08fba7ce36de25c114c6f32c234aef4cff01",
-    "imported_at": "2026-11-01T01:59:21.974136",
+    "imported_at": "2026-11-02T23:17:08.999990",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/tsak/omarchy-cga-theme"
   },
   "type": "dark"

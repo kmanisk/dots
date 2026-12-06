@@ -1,0 +1,52 @@
+[display]
+disable_image_preview = false
+show_avatars = true
+show_images = true
+media_playback = true
+image_preview_quality = "high"
+attachment_viewer_quality = "high"
+image_protocol = "auto"
+animate_previews = "always"
+show_custom_emoji = true
+show_reaction_emoji = true
+circular_avatars = false
+hour_format_24 = false
+
+[composer]
+emojis_as_links = false
+ping_on_reply = true
+typing_indicator = true
+
+[safety]
+enabled = true
+
+[reactions]
+
+[credentials]
+store = "plain"
+
+[notifications]
+desktop_notifications = true
+
+[voice]
+self_mute = false
+self_deaf = false
+input_source = "pulseaudio:alsa_input.pci-0000_00_1f.3.analog-stereo"
+allow_microphone_transmit = true
+push_to_talk = false
+push_to_talk_shortcut = "Shift+Enter"
+noise_suppression = true
+microphone_sensitivity = 0
+microphone_volume = 100
+voice_output_volume = 100
+export_state = true
+
+[presence]
+share_rich_presence = true
+
+[translation]
+
+[klipy]
+
+[updates]
+check_for_updates = true

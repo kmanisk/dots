@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# On-demand desktop action dispatcher; preserve the canonical Waydroid lifecycle.
+set -euo pipefail
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+case "${1:-}" in
+    start) helper=waydroid-launcher ;;
+    restart) helper=waydroid-restart ;;
+    stop) helper=waydroid-stop ;;
+    *) exit 2 ;;
+esac
+[[ $# -eq 1 ]] || exit 2
+if (( EUID == 0 )); then
+    echo "Run Waydroid desktop actions as the logged-in desktop user, not root." >&2
+    exit 2
+fi
+state="${XDG_STATE_HOME:-$HOME/.local/state}/waydroid"
+umask 077
+mkdir -p "$state"
+log="$state/menu-$1.log"
+# Open a fresh private inode before publishing it. A stale root-owned log
+# must not prevent startup, and a symlink at the old path is never followed.
+tmp="$(mktemp -- "$state/.menu-$1.XXXXXX")"
+trap 'rm -f -- "$tmp"' EXIT
+mv -fT -- "$tmp" "$log"
+# Keep the regular-file log fd out of privileged/LXC child processes.
+if "$helper" 2>&1 | tee -- "$log" >/dev/null; then
+    exit 0
+else
+    rc=$?
+    printf 'Waydroid %s failed (exit %s). See %s\n' "$1" "$rc" "$log" >&2
+    notify-send -a Waydroid -i waydroid -u critical "Waydroid $1 failed" "See $log" || true
+    exit "$rc"
+fi

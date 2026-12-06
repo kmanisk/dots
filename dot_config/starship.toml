@@ -5,7 +5,8 @@ $character"""
 right_format = """$git_branch $git_status $git_state $cmd_duration"""
 
 [directory]
-truncation_length = 2
+truncation_length = 0
+truncate_to_repo = false
 
 [hostname]
 ssh_symbol = " "

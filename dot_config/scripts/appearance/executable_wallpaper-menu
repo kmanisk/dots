@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Current-theme wallpaper menu. Unbound; keyboard wallpaper controls live in Sway.
+export PATH="$HOME/.local/bin:$PATH"
+
+options="Next\nPrevious\nRandom\nRefresh cache"
+chosen=$(echo -e "$options" | "$HOME/.local/bin/foto-menu" --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "Wallpaper ❯ " --width 36)
+
+case "$chosen" in
+    "Next")          theme-wallpaper next ;;
+    "Previous")      theme-wallpaper prev ;;
+    "Random")        theme-wallpaper random ;;
+    "Refresh cache") theme-wallpaper refresh ;;
+esac

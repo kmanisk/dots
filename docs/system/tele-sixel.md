@@ -280,5 +280,5 @@ Restore the previous binary, then reopen Tele:
 install -m755 ~/.local/state/workstation-audit/20261023/backups/.local/bin/tele-before-polish ~/.local/bin/tele
 ```
 
-See the [workstation audit](workstation-audit-2026-10-23.md) for earlier system
+See the [workstation audit](../archive/audits/workstation-audit-2026-10-23.md) for earlier system
 changes and their independent rollback procedures.

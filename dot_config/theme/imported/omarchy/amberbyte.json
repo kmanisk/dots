@@ -193,7 +193,7 @@
       "warning": "#d66b6b"
     }
   },
-  "display_name": "Amberbyte",
+  "display_name": "Installation",
   "name": "amberbyte",
   "palette": {
     "accent": "#eaeaea",
@@ -240,10 +240,9 @@
     "author": "tahfizhabib",
     "branch": "main",
     "commit": "8ea68b3471f9f67d5b10921f401737e99d53fb24",
-    "imported_at": "2026-11-01T01:58:47.888655",
+    "imported_at": "2026-11-02T23:21:40.791974",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/tahfizhabib/omarchy-amberbyte-theme"
   },
   "type": "dark"

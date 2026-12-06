@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Reconcile only the authorized Waydroid media trees; no daemon or content writes."""
+import argparse
+import collections
+import errno
+import os
+from pathlib import Path
+import stat
+import struct
+import subprocess
+import tempfile
+
+GAMES = Path("/mnt/Games")
+MEDIA = GAMES / "Other/Media"
+WINDOWS = Path("/mnt/windows")
+MEDIA_GID = 1023
+HOST_GID = 1000
+SCOPED = ("Screenshots", "Recordings", "Photos", "Videos", "AndroidMedia", "Surya", "phone_photos")
+WINDOWS_ROOTS = ("Users/Administrator/Pictures", "Users/Administrator/Videos", "Movies")
+
+
+def command(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def mount_is_ntfs(path):
+    r = subprocess.run(["findmnt", "-n", "-M", str(path), "-o", "FSTYPE"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        return False
+    if r.stdout.strip() != "ntfs3":
+        raise RuntimeError(f"Unexpected filesystem at {path}")
+    return True
+
+
+def checked_root(path, volume):
+    if path.resolve(strict=True) != path or not path.is_dir():
+        raise RuntimeError(f"Unexpected media root: {path}")
+    if command("findmnt", "-n", "-T", str(path), "-o", "TARGET") != str(volume):
+        raise RuntimeError(f"Unexpected mount at {path}")
+    return path
+
+
+def acl(path, kind):
+    try:
+        raw = os.getxattr(path, "system.posix_acl_" + kind, follow_symlinks=False)
+    except OSError as exc:
+        if exc.errno == errno.ENODATA:
+            return {}
+        raise
+    if len(raw) < 4 or struct.unpack_from("<I", raw)[0] != 2:
+        raise RuntimeError(f"Invalid ACL on {path}")
+    return {(tag, ident): bits for tag, bits, ident in struct.iter_unpack("<HHI", raw[4:])}
+
+
+def bits_string(bits):
+    return "".join(c if bits & n else "-" for c, n in zip("rwx", (4, 2, 1)))
+
+
+def modifications(path, st, legacy=False, protected=False):
+    directory = stat.S_ISDIR(st.st_mode)
+    required = 5 if protected else 7 if directory else 6
+    if st.st_uid == MEDIA_GID and not protected:
+        if ((st.st_mode >> 6) & required) != required:
+            raise RuntimeError(f"Android-owned object lacks owner access: {path}")
+        return []
+    if st.st_gid != HOST_GID:
+        raise RuntimeError(f"Unexpected group on scoped media: {path} ({st.st_gid})")
+    access = acl(path, "access")
+    group = access.get((4, 0xffffffff), (st.st_mode >> 3) & 7)
+    mask = access.get((16, 0xffffffff), 7)
+    desired = required if protected else group | required
+    changes = []
+    if group != desired or mask & required != required:
+        changes.append("g::" + bits_string(desired))
+    if legacy:
+        named = access.get((8, MEDIA_GID), 0)
+        target = required if protected else named | required
+        if named != target or mask & required != required:
+            changes.append(f"g:{MEDIA_GID}:" + bits_string(target))
+    if directory and not protected:
+        default = acl(path, "default")
+        if default.get((4, 0xffffffff), 0) != 7 or default.get((16, 0xffffffff), 7) != 7:
+            changes.append("d:g::rwx")
+        if legacy and default.get((8, MEDIA_GID), 0) != 7:
+            changes.append(f"d:g:{MEDIA_GID}:rwx")
+    if protected and (st.st_mode & 2):
+        raise RuntimeError(f"Protected mount parent is world-writable: {path}")
+    if changes and st.st_uid != os.geteuid():
+        raise RuntimeError(f"Cannot safely change non-owned object: {path}")
+    return changes
+
+
+def inventory(roots, protected, legacy):
+    groups = collections.defaultdict(list)
+    count = 0
+    def visit(path, st, parent=False):
+        nonlocal count
+        count += 1
+        changes = modifications(path, st, legacy, parent)
+        if changes:
+            groups[",".join(changes)].append(path)
+    for path in protected:
+        visit(path, path.stat(), True)
+    # Never cross a nested mount, follow symlinks, or include unrelated paths.
+    mounts = {Path(line.split()[4].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\"))
+              for line in Path("/proc/self/mountinfo").read_text().splitlines()}
+    for root in roots:
+        dev = root.stat().st_dev
+        stack = [root]
+        while stack:
+            p = stack.pop()
+            try:
+                st = p.lstat()
+                if stat.S_ISLNK(st.st_mode):
+                    continue
+                if st.st_dev != dev or (p != root and p in mounts):
+                    raise RuntimeError(f"Unexpected nested mount: {p}")
+                if stat.S_ISDIR(st.st_mode):
+                    visit(p, st)
+                    with os.scandir(p) as entries:
+                        stack.extend(Path(e.path) for e in entries)
+                elif stat.S_ISREG(st.st_mode):
+                    visit(p, st)
+            except FileNotFoundError:
+                # An active Photos cleanup may remove a file during enumeration.
+                if p.exists():
+                    raise
+    return groups, count
+
+
+def run():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--legacy", action="store_true",
+                        help="also maintain existing media_rw ACLs for an unmapped active share")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    if os.getgid() != HOST_GID or not mount_is_ntfs(GAMES):
+        raise RuntimeError("Expected Games NTFS3 mount and host GID 1000")
+    media = checked_root(MEDIA, GAMES)
+    roots = [checked_root(media / n, GAMES) for n in SCOPED if (media / n).exists()]
+    protected = [media]
+    if (media / "Windows").exists():
+        protected.append(checked_root(media / "Windows", GAMES))
+    if mount_is_ntfs(WINDOWS):
+        roots.extend(checked_root(WINDOWS / n, WINDOWS) for n in WINDOWS_ROOTS if (WINDOWS / n).exists())
+    pending, count = inventory(roots, protected, args.legacy)
+    changed = sum(map(len, pending.values()))
+    print(f"Media permission audit: {count} objects; {changed} need repair", flush=True)
+    if args.check:
+        return int(changed != 0)
+    if changed:
+        state = Path.home() / ".local/state/waydroid"
+        state.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", prefix="media-acl-before-", dir=state, delete=False) as backup:
+            for paths in pending.values():
+                for i in range(0, len(paths), 128):
+                    backup.write(subprocess.check_output(["getfacl", "-pn", "--", *map(str, paths[i:i+128])], text=True))
+            print(f"ACL rollback: {backup.name}", flush=True)
+        for changes, paths in pending.items():
+            for i in range(0, len(paths), 128):
+                subprocess.run(["setfacl", "-m", changes, "--", *map(str, paths[i:i+128])], check=True)
+        remaining, _ = inventory(roots, protected, args.legacy)
+        if remaining:
+            raise RuntimeError("Media permission repair did not converge")
+    print(f"MEDIA_ACL_CHANGED={changed}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(run())
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"Waydroid media permissions: {exc}")

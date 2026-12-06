@@ -12,7 +12,7 @@ configuration {
     show-icons:     false;
     sort:           true;
     sorting-method: "fzf";
-    matching:       "fuzzy";
+    matching:       "normal";
 }
 
 window {

@@ -1,7 +1,7 @@
 ---
 name: bluetooth-autoconnect
 description: Bluetooth auto-connect and refusal on this machine - the three dialers (bt-autoconnect, bt-auto-trust, blueman AutoConnect plugin), BlueZ block semantics, the audio-device refusal toggle (Win+Shift+Enter), and the bt-select TUI picker. Use when debugging Bluetooth reconnects, auto-connect behavior, block state, refusal, or device selection.
-version: 1.7.0
+version: 1.6.0
 ---
 
 ## Authority and freshness
@@ -17,14 +17,14 @@ Verified 2026-10-19 against live system (BlueZ 5.87, kernel 7.2.11-cachyos).
 - Adapter `AC:F2:3C:9F:5C:FE` (hci0, RTL8852). Adapter must stay powered.
 - soundcore Q20i `B0:38:E2:78:9B:FE` - audio, switched per device by `bt-select`.
 - Boult BassBox `9E:74:98:79:5D:15` - audio, switched per device by `bt-select`.
-- Katana S K2 `CC:04:2E:90:66:02` - HID keyboard, never enumerated by the toggle and must stay connected in both states.
+- Katana S K2 `6C:3A:B3:21:55:D5` (formerly `CC:04:2E:90:66:02`) - HID keyboard, dynamically discovered by name/alias with priority for this laptop's paired **Fn+X** profile (the three hardware profiles are **Fn+Z/X/C**), never enumerated by the audio refusal toggle.
 - Any future paired audio device is picked up automatically: Audio Sink/Source (110a/110b), A2DP (110d), Handsfree (111e), Headset (1108) UUIDs, `audio-*` Icon, or Class major 4 (A/V). Audio wins over HID, so a headset exposing an HID profile is still refused.
 
 ## Auto-connect dialers (removed 2026-10-19)
 
 The user asked for no background services. `bt-autoconnect.service` and `bt-auto-trust.service` were disabled, removed from `~/.config/systemd/user/`, and forgotten from chezmoi. No process dials devices now; the TUI runs in the foreground and nothing survives it. The scripts `~/.local/bin/bt-autoconnect` and `bt-auto-trust` remain on disk as manual tools only. `blueman-applet` is not running and its AutoConnect `services` list is empty, so the plugin is inert even if launched. A checked (unblocked) device can still reconnect itself when powered on, because BlueZ accepts incoming connections; block it to prevent that.
 
-Re-confirmed 2026-10-29 for audio devices: no audio watcher was added; a proposed tiny D-Bus dialer was declined, so audio-device management stays foreground-only. Device-initiated reconnect is NOT reliable for the Boult BassBox: it stayed disconnected through a 45 s watch until `bt-select` or `Win+Shift+Enter` dialed it. The Katana keyboard is different: BlueZ native BLE HID retry remains the first layer, but live testing on 2026-11-02 showed its retry window can expire after extended keyboard sleep. The dedicated Katana reconnect service was therefore restored and is now implemented as a native C `sd-bus`/`sd-event` helper rather than a resident Python/GLib process.
+Re-confirmed 2026-10-29 for audio devices: no audio watcher was added; a proposed tiny D-Bus dialer was declined, so audio-device management stays foreground-only. Device-initiated reconnect is NOT reliable for the Boult BassBox: it stayed disconnected through a 45 s watch until `bt-select` or `Win+Shift+Enter` dialed it. The Katana keyboard is different: as of 2026-11-01 it relies on BlueZ's native BLE HID reconnect policy, not a custom resident Python daemon.
 
 Historical behavior, kept for debugging if a dialer ever comes back:
 
@@ -53,15 +53,16 @@ Historical behavior, kept for debugging if a dialer ever comes back:
   It never lists input devices. Unchecking alone only removed the device from the keybind set, so the dialers or the speaker itself could still reconnect it; the apply step is what makes OFF durable.
 - Read-only helpers: `bt-refuse-toggle --list` prints `MAC<TAB>NAME<TAB>blocked<TAB>connected`; `--selected` prints the effective selection. Single-pass inspection eliminates redundant BlueZ queries.
 - Refused state = every selected device has `Blocked: yes` -> pressing allows: unblock all + non-blocking background connect each (zero UI lag, and no external `timeout` wrapper so the dial ends at the BlueZ page timeout instead of being killed mid-page). Anything else -> pressing refuses: block all + disconnect each. Notification lists the device names.
-- Keyboard auto-connect: Katana S K2 (`CC:04:2E:90:66:02`) uses BLE HID over GATT (HoGP UUID `00001812-0000-1000-8000-00805f9b34fb`). As a BLE peripheral, it advertises when awake. Auto-connect relies on:
+- Keyboard auto-connect: Katana S K2 (`6C:3A:B3:21:55:D5`, dynamic discovery) uses BLE HID over GATT (HoGP UUID `00001812-0000-1000-8000-00805f9b34fb`). As a BLE peripheral, it advertises when awake. Auto-connect relies on:
   1. `/etc/udev/rules.d/50-bluetooth-power.rules`: keeps the Realtek RTL8852 Bluetooth radio available for wake advertisements.
-  2. `~/.local/bin/bt-keyboard-reconnect` & `bt-keyboard-reconnect.service`: Native C `sd-bus`/`sd-event` daemon. The managed source is `~/.local/bin/bt-keyboard-reconnect.c`; the tiny launcher content-addresses that source, compiles it only when needed into `~/.cache/bt-keyboard-reconnect/bt-keyboard-reconnect`, then `exec`s the native binary. It catches BlueZ device/adapter events, uses non-blocking async `Device1.Connect()` with 2/5/10/30/60 s backoff, and subscribes to logind resume plus the real session `Unlock` signal. BlueZ native `ReconnectAttempts=7` can expire after extended keyboard sleep, so this daemon keeps reconnect functional without busy-polling.
-  3. `xremap.service`: runs `--watch=config,device`, so it dynamically discovers input devices without requiring full restarts; the reconnect daemon checks `/proc/<pid>/fd` and sysfs for the Katana input node, then uses the user systemd D-Bus `RestartUnit` method only if xremap missed the device.
+  2. `~/.local/bin/bt-keyboard-reconnect` & `bt-keyboard-reconnect.service`: Dedicated, ultra-lightweight native C D-Bus daemon. Discovers Katana profiles via `org.bluez.ObjectManager.GetManagedObjects` and favors paired Fn+X (`6C:3A:B3:21:55:D5`) if multiple matching objects exist. Watches disconnects, BlueZ daemon ownership/restart, resume, session unlock, adapter power-on, and new device objects; retries non-blocking `Connect()` with a 2-to-60-second backoff, continuing indefinitely while offline. BlueZ native `ReconnectAttempts=7` expires after its configured 127-second attempt window. Reconnection cannot occur while the peripheral is off or selected on another hardware profile, but retries continue for when Fn+X is advertised again.
+  3. `xremap.service`: runs `--watch=config,device`, so it dynamically discovers input devices without requiring full restarts; the reconnect daemon checks `/proc/<pid>/fd`, waits for a second check two seconds later if still unattached, and only then restarts xremap through user D-Bus if needed.
   4. `/etc/udev/rules.d/99-xremap-keyboard.rules`: retained as a hardware-level attachment backstop for newly added keyboards.
-  5. `~/.local/bin/bt-katana`: one-shot manual/login/resume fallback without external timeout wrappers (which previously caused `br-connection-busy`).
+  5. `~/.local/bin/bt-katana`: one-shot manual/login/resume fallback with discovery (`bluetoothctl devices`) that prioritizes paired Fn+X, without external timeout wrappers (which previously caused `br-connection-busy`).
+- Logging: normal connection retries and timeout/in-progress responses no longer spam logs. Diagnostics remain at `~/.local/state/bt-keyboard-reconnect.log` (64 KiB rotation plus `.old`), with state changes and deduplicated unusual errors; the user journal was not available in the current inspection. Startup's compiled-binary cache no longer requires a C toolchain unless rebuilding. Live startup, `--check`, and manual helper passed 2026-11-15. Physical Fn+Z/C to Fn+X and extended-sleep acceptance remains untested after this hardening.
 - Safety: the selection is intersected with `audio_devices()`, so the Katana S K2 (or any input-only device) is never blocked or disconnected even if its MAC is hand-added to `selection.txt`.
 - `bt-refuse-toggle --dry-run` previews without changing state. Notifications via mako (`x-canonical-private-synchronous:bt-refuse`).
-- Verified 2026-11-02: audio auto-dialer services remain completely absent and foreground-only (`bt-select` / `bt-refuse-toggle`). The Katana native reconnect daemon was A/B tested live: an explicit disconnect produced `Connected=false`, the 2 s reconnect timer issued `Device1.Connect()`, the keyboard returned connected, and xremap remained attached. A separate test stopped xremap; the daemon detected the missing attachment and restored `xremap.service` through user D-Bus. The native process settled around 3.5 MiB RSS / 0.4 MiB PSS and dormant `do_epoll_wait`.
+- Verified 2026-11-02: audio auto-dialer services remain completely absent and foreground-only (`bt-select` / `bt-refuse-toggle`). The Katana BLE keyboard auto-reconnect is handled by `bt-keyboard-reconnect.service` and verified live upon wake.
 
 ## Debugging quickies
 

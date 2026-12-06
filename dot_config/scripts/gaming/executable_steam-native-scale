@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Optional Steam launch option: steam-native-scale %command%
+# Change only runtime output scale before the game enumerates its display modes.
+set -euo pipefail
+(($#)) || { echo 'Usage: steam-native-scale COMMAND [ARGS...]' >&2; exit 2; }
+source "$HOME/.local/lib/game-display.sh"
+game_scale_reserve || exit 3
+trap game_scale_restore EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+game_scale_begin
+"$@"

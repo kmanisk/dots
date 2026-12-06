@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# keep-awake: Inhibit idle lock & lid-sleep; dim only when no media is playing
+# - Active (Default): Dim at 120s, DPMS off at 300s (deferred during playback). No lock/suspend.
+#   Lid close keeps laptop running (start/tasks stay active).
+# - Inactive: Dim at 120s, lock at 300s, DPMS off at 600s (deferred during playback).
+#   Lid close suspends laptop.
+# ==============================================================================
+set -euo pipefail
+
+export PATH="$HOME/.gemini/antigravity-cli/bin:$HOME/.local/bin:/usr/bin:/bin:$PATH"
+
+# Resolve Wayland / Sway environment
+if [ -z "${SWAYSOCK:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    while IFS='=' read -r k v; do
+        case "$k" in
+            SWAYSOCK|WAYLAND_DISPLAY|DISPLAY|XDG_CURRENT_DESKTOP)
+                [ -n "$v" ] && export "$k"="$v"
+                ;;
+        esac
+    done < <(systemctl --user show-environment 2>/dev/null || true)
+fi
+
+STATE_FILE="${XDG_RUNTIME_DIR:-/run/user/$UID}/keep-awake.state"
+DISABLE_FILE="${XDG_RUNTIME_DIR:-/run/user/$UID}/keep-awake.disabled"
+UNIT_NAME="keep-awake-inhibitor"
+QUIET="${QUIET:-0}"
+
+# Check for --quiet / -q in args
+for arg in "$@"; do
+    if [ "$arg" = "--quiet" ] || [ "$arg" = "-q" ]; then
+        QUIET=1
+    fi
+done
+
+has_inhibitor() {
+    local pid
+    pid=$(systemctl --user show "${UNIT_NAME}.service" -p MainPID --value) || return 1
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    systemd-inhibit --list --no-pager --no-legend |
+        awk -v pid="$pid" '$1 == "keep-awake" && $4 == pid && $NF == "block" && $6 ~ /(^|:)sleep(:|$)/ && $6 ~ /(^|:)idle(:|$)/ && $6 ~ /(^|:)handle-lid-switch(:|$)/ { found=1 } END { exit !found }'
+}
+
+ensure_inhibitor() {
+    has_inhibitor && return 0
+    # Do not replace an existing active unit with unknown inhibitor state.
+    if systemctl --user is-active --quiet "${UNIT_NAME}.service"; then
+        echo "Keep-Awake: active unit lacks a verified inhibitor" >&2
+        return 1
+    fi
+    systemd-run --user --quiet --collect --unit="$UNIT_NAME" --property=Type=exec \
+        systemd-inhibit --what=idle:sleep:handle-lid-switch \
+        --who="keep-awake" \
+        --why="Keep-Awake active: lid close keeps laptop running, idle lock disabled" \
+        --mode=block sleep infinity || return 1
+    local attempt
+    for ((attempt=0; attempt<20; attempt++)); do
+        has_inhibitor && return 0
+        sleep 0.05
+    done
+    # Only clean up the unit created by this invocation.
+    systemctl --user stop "${UNIT_NAME}.service" || {
+        echo "Keep-Awake: could not clean up unverified new unit" >&2
+    }
+    echo "Keep-Awake: inhibitor not verified; profile unchanged" >&2
+    return 1
+}
+
+enable_keep_awake() {
+    ensure_inhibitor || return 1
+    rm -f "$DISABLE_FILE"
+    touch "$STATE_FILE"
+
+    # Ensure display is currently powered on and undimmed
+    swaymsg "output * dpms on" >/dev/null 2>&1 || true
+    "$HOME/.local/bin/screen-undim" >/dev/null 2>&1 || true
+
+    # Cancel deferred media-aware idle actions before replacing swayidle.
+    "$HOME/.local/bin/media-idle-action" cancel >/dev/null 2>&1 || true
+
+    # Kill any existing swayidle instance
+    pkill -KILL -u "$UID" -x swayidle 2>/dev/null || true
+
+    # Launch keep-awake idle daemon under Sway compositor session
+    swaymsg -r exec "swayidle -w \
+        timeout 120 '$HOME/.local/bin/media-idle-action dim' resume '$HOME/.local/bin/media-idle-action resume' \
+        timeout 300 '$HOME/.local/bin/media-idle-action dpms-off' resume '$HOME/.local/bin/media-idle-action resume'" | jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' >/dev/null
+
+    if [ "$QUIET" -ne 1 ]; then
+        notify-send -a "Screen Keep-Awake" -t 2000 -i display \
+            "Keep-Awake Active" "No media: dim at 2m, off at 5m. Playback prevents idle dim/off." 2>/dev/null || true
+    fi
+}
+
+disable_keep_awake() {
+    # Stop systemd inhibitor
+    if systemctl --user is-active --quiet "${UNIT_NAME}.service"; then
+        systemctl --user stop "${UNIT_NAME}.service" || return 1
+    fi
+    local state
+    state=$(systemctl --user show "${UNIT_NAME}.service" -p ActiveState --value) || return 1
+    [[ "$state" == inactive || "$state" == failed ]] || return 1
+    rm -f "$STATE_FILE"
+    touch "$DISABLE_FILE"
+
+    # Ensure display is currently powered on and undimmed
+    swaymsg "output * dpms on" >/dev/null 2>&1 || true
+    "$HOME/.local/bin/screen-undim" >/dev/null 2>&1 || true
+
+    # Cancel deferred media-aware idle actions before replacing swayidle.
+    "$HOME/.local/bin/media-idle-action" cancel >/dev/null 2>&1 || true
+
+    # Kill any existing swayidle instance
+    pkill -KILL -u "$UID" -x swayidle 2>/dev/null || true
+
+    # Launch standard strict security swayidle under Sway compositor session
+    swaymsg -r exec "swayidle -w \
+        timeout 120 '$HOME/.local/bin/media-idle-action dim' resume '$HOME/.local/bin/media-idle-action resume' \
+        timeout 300 '$HOME/.local/bin/media-idle-action lock' resume '$HOME/.local/bin/media-idle-action cancel' \
+        timeout 600 '$HOME/.local/bin/media-idle-action dpms-off' resume '$HOME/.local/bin/media-idle-action resume; $HOME/.local/bin/bt-katana >/dev/null 2>&1 &' \
+        before-sleep 'swaylock -f -c 000000' \
+        after-resume '$HOME/.local/bin/media-idle-action resume; $HOME/.local/bin/bt-katana >/dev/null 2>&1 &'" | jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' >/dev/null
+
+    if [ "$QUIET" -ne 1 ]; then
+        notify-send -a "Screen Keep-Awake" -t 2000 -i display \
+            "Keep-Awake Inactive" "Idle lock restored (5m); playback defers idle actions. Lid suspends." 2>/dev/null || true
+    fi
+}
+
+is_active() {
+    [ -f "$STATE_FILE" ]
+}
+
+ACTION="${1:-toggle}"
+# Strip leading flag if first param is --quiet
+if [ "$ACTION" = "--quiet" ] || [ "$ACTION" = "-q" ]; then
+    ACTION="${2:-init}"
+fi
+
+if [[ "$ACTION" != status ]]; then
+    RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+    exec 9>"$RUNTIME/screen-black.lock"
+    flock 9
+    if [[ -f "$RUNTIME/screen-black.state" ]]; then
+        echo "Restore the manual blackout before changing Keep-Awake." >&2
+        exit 1
+    fi
+fi
+
+case "$ACTION" in
+    init)
+        # Default behavior: active unless explicitly disabled by user during this session
+        if [ ! -f "$DISABLE_FILE" ]; then
+            QUIET=1 enable_keep_awake
+        else
+            QUIET=1 disable_keep_awake
+        fi
+        ;;
+    on|enable|start)
+        enable_keep_awake
+        ;;
+    off|disable|stop)
+        disable_keep_awake
+        ;;
+    toggle)
+        if is_active; then
+            disable_keep_awake
+        else
+            enable_keep_awake
+        fi
+        ;;
+    status)
+        if is_active; then
+            if has_inhibitor; then
+                echo "Keep-Awake: ACTIVE (dim 2m, DPMS off 5m if no playback; lock/sleep inhibited)"
+            else
+                echo "Keep-Awake: REQUESTED, inhibitor not verified" >&2
+            fi
+            # The exit status represents the requested lid policy. Do not
+            # cause lid-handler to suspend due to an inhibitor diagnostic.
+            exit 0
+        else
+            echo "Keep-Awake: INACTIVE (dim 2m, lock 5m if no playback; lid suspends)"
+            exit 1
+        fi
+        ;;
+    *)
+        echo "Usage: keep-awake [on|off|toggle|status|init] [--quiet]" >&2
+        exit 2
+        ;;
+esac

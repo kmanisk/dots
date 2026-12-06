@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Open a private clipboard image snapshot; clean it on viewer exit.
+set -euo pipefail
+export PATH="$HOME/.local/bin:/usr/bin:/bin"
+if [[ -z "${WAYLAND_DISPLAY:-}" ]];then
+    while IFS='=' read -r k v;do
+        case "$k" in WAYLAND_DISPLAY|DISPLAY|SWAYSOCK) [[ -z "$v" ]] || export "$k=$v";; esac
+    done < <(systemctl --user show-environment 2>/dev/null || :)
+fi
+type=$(wl-paste --list-types 2>/dev/null | grep -m1 '^image/' || :)
+if [[ -z "$type" ]];then
+    notify-send -a Clipboard -u low -i image-x-generic 'No image in clipboard' 'Copy an image first' 2>/dev/null || :
+    exit 1
+fi
+case "$type" in
+ image/png) ext=png;; image/jpeg) ext=jpg;; image/webp) ext=webp;;
+ image/gif) ext=gif;; image/bmp) ext=bmp;; *) ext=img;;
+esac
+umask 077
+tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/clipboard-view.XXXXXX")
+trap 'rm -f -- "$tmp/image.$ext"; rmdir -- "$tmp"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+wl-paste --type "$type" > "$tmp/image.$ext" 2>/dev/null
+[[ -s "$tmp/image.$ext" ]]
+imv "$tmp/image.$ext"

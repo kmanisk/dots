@@ -245,10 +245,9 @@
     "author": "leaflessbranch",
     "branch": "main",
     "commit": "d59bc799674412306fda36d480672a2ece3cdc3e",
-    "imported_at": "2026-11-01T01:59:20.660177",
+    "imported_at": "2026-11-02T23:28:12.866530",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/leaflessbranch/omarchy-cathedral-of-static-theme"
   },
   "type": "dark"

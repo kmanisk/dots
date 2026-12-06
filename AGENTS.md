@@ -13,6 +13,14 @@ Before changing or diagnosing this system:
 5. Inspect the current chezmoi source files that implement the behavior before editing them.
 6. If the live machine is available, run `agent-context system` or the relevant project context and verify runtime state. Never assume a documented version, device name, mount type, GPU mode, or service state is still current when it can be checked.
 
+## ChatGPT Local Coder workflow (fresh-chat safe)
+
+When the Local Coder MCP app is connected, its startup instructions are generated from this repository. For **every new Linux-system task**, call `system_context` to load current `AGENTS.md`, `docs/system/SYSTEM_CONTEXT.md`, `docs/system/system-philosophy.md` and `docs/system/SUBSYSTEM_MAP.md`, requesting only relevant owning Markdown files with `detailed_paths`. The MCP startup snapshot may be stale if files changed after the service started; `system_context` refreshes the files on demand.
+
+Prefer `system_inspect` with specific sections (`resources`, `gpu`, `storage`, `services`, `sway`, `audio`, `bluetooth`, `drift`) for read-only live JSON instead of many shell calls. Use focused shell commands only when the structured tool does not provide the necessary evidence. For extended/recoverable **unprivileged** tasks, use `system_job` (`start`, `status`, `logs`, `list`, `stop`): record the job ID and log/exit paths, inspect existing state before retrying, and verify exit status. Its transient user units have `NoNewPrivileges`; never use it as a replacement for the approved privileged VM launchers or for GPU/VFIO rebinding. Use `start_process` and `process_output` for interactive Wayland/FUSE applications such as the matching Looking Glass B7-829 client; `system_job` can prevent their clipboard FUSE mounts, and its privilege isolation must not be relaxed merely for graphical testing.
+
+For chezmoi-managed files, work on canonical source via targeted edits. Standing user authorization (2026-11-26): deploy requested, routine low-risk user configuration fixes automatically after validation, using targeted `chezmoi apply`, preserving unrelated changes and a rollback path, and verifying source/live parity. Do not repeatedly ask for acceptance of these deployments. This does not authorize destructive, privileged, high-risk, unrelated or session-disruptive changes, broad applies, service restarts, system reloads, commits or pushes. Treat documentation as an accepted stable baseline; do not describe untested changes as current. Follow the documentation/change-log contract below for verified deployments. A fresh chat needs this MCP app connected and refreshed so new tools are visible; do not duplicate machine state in ChatGPT personalization.
+
 ## Authority order
 
 When information conflicts, use this order:

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Interactive Region Screenshot -> Clipboard (X11 & Wayland)
+# Keybind: Win+S / Win+Ctrl+S (file + clipboard); --clipboard-only opts out
+# ==============================================================================
+# Ensure Wayland / Sway / X11 environment is present (e.g. when spawned from xremap)
+if [ -z "${SWAYSOCK:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+        while IFS='=' read -r k v; do
+            case "$k" in
+                SWAYSOCK|WAYLAND_DISPLAY|DISPLAY|XDG_CURRENT_DESKTOP)
+                    [ -n "$v" ] && export "$k"="$v"
+                    ;;
+            esac
+        done < <(systemctl --user show-environment 2>/dev/null || true)
+    fi
+fi
+if [ -z "${SWAYSOCK:-}" ]; then
+    for s in /run/user/"$UID"/sway-ipc.*.sock /tmp/sway-ipc.*.sock; do
+        if [ -S "$s" ]; then
+            export SWAYSOCK="$s"
+            break
+        fi
+    done
+fi
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    for w in "${XDG_RUNTIME_DIR:-/run/user/$UID}"/wayland-*; do
+        if [ -S "$w" ]; then
+            export WAYLAND_DISPLAY="$(basename "$w")"
+            break
+        fi
+    done
+fi
+
+export LD_LIBRARY_PATH="$HOME/.local/lib:${LD_LIBRARY_PATH:-}"
+export PATH="$HOME/.gemini/antigravity-cli/bin:$HOME/.local/bin:$PATH"
+export DISPLAY="${DISPLAY:-:0}"
+
+[ -f "$HOME/.local/state/theme/colors.sh" ] && source "$HOME/.local/state/theme/colors.sh"
+
+SAVE=1
+[ "${1:-}" = "--clipboard-only" ] && SAVE=0
+
+notify_waydroid_media() {
+    [ "$SAVE" = 1 ] || return 0
+    [ -x "$HOME/.local/bin/waydroid-media-scan" ] || return 0
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active -q waydroid-container.service 2>/dev/null; then
+        "$HOME/.local/bin/waydroid-media-scan" "$FILE" >/dev/null 2>&1 &
+    fi
+}
+
+if [ "$SAVE" = 1 ] && ! mountpoint -q /mnt/Games; then
+    notify-send "Screenshot" "Games partition unavailable; clipboard only." 2>/dev/null || true
+    SAVE=0
+fi
+if [ "$SAVE" = 1 ]; then
+    SCREENSHOT_ROOT="/mnt/Games/Other/Media/Screenshots"
+    mkdir -p "$SCREENSHOT_ROOT" || exit 1
+    FILE="$SCREENSHOT_ROOT/snip-$(date +%Y-%m-%d_%H-%M-%S)_$$.png"
+else
+    FILE="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/screenshot-region.XXXXXXXX.png")" || exit 1
+    trap 'rm -f -- "$FILE"' EXIT
+fi
+
+# Select region and capture
+if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${SWAYSOCK:-}" ]; then
+    BORDER_COL="${THEME_ACCENT:-#58a6ff}ff"
+    BG_COL="${THEME_BG:-#000000}80"
+    SEL_COL="${THEME_ACCENT:-#58a6ff}33"
+    GEOM=$(slurp -b "$BG_COL" -c "$BORDER_COL" -s "$SEL_COL" 2>/dev/null)
+    [ -z "$GEOM" ] && exit 0
+    if grim -g "$GEOM" "$FILE" 2>/dev/null && [ -s "$FILE" ]; then
+        if ! wl-copy -t image/png < "$FILE"; then
+            notify-send -a "Screenshot" -t 1500 -i dialog-error "Clipboard copy failed" 2>/dev/null || true
+            exit 1
+        fi
+        if [ "$SAVE" = 1 ]; then
+            notify-send -a "Screenshot" -t 1500 -i camera-photo "Screenshot" "Region saved to Screenshots + clipboard"
+            notify_waydroid_media
+        else
+            rm -f "$FILE"
+            notify-send -a "Screenshot" -t 1500 -i camera-photo "Screenshot" "Region copied to clipboard"
+        fi
+    else
+        notify-send -a "Screenshot" -t 1500 -i dialog-error "Region capture failed" 2>/dev/null || true
+        exit 1
+    fi
+else
+    if maim -s "$FILE" 2>/dev/null; then
+        if [ -s "$FILE" ]; then
+            if ! xclip -selection clipboard -t image/png -i "$FILE"; then
+                notify-send -t 1500 -i dialog-error "Clipboard copy failed" 2>/dev/null || true
+                exit 1
+            fi
+            if [ "$SAVE" = 1 ]; then
+                notify-send -t 1500 -i camera-photo "Screenshot" "Region saved to Screenshots + clipboard"
+                notify_waydroid_media
+            else
+                notify-send -t 1500 -i camera-photo "Screenshot" "Region copied to clipboard"
+                rm -f "$FILE"
+            fi
+        fi
+    fi
+fi

@@ -69,7 +69,7 @@
     "BASE0C": "#676bff",
     "BASE0D": "#6a74f2",
     "BASE0E": "#966ef7",
-    "BASE0F": "#6b5391"
+    "BASE0F": "#705797"
   },
   "base_30": {
     "baby_pink": "#966ef7",
@@ -215,7 +215,7 @@
       "BASE0C": "#676bff",
       "BASE0D": "#6a74f2",
       "BASE0E": "#966ef7",
-      "BASE0F": "#6b5391"
+      "BASE0F": "#705797"
     }
   },
   "schema": 1,
@@ -244,10 +244,9 @@
     "author": "brmnl",
     "branch": "main",
     "commit": "bc7393e6d34e7eefb0106e635e8fb12c8466d44d",
-    "imported_at": "2026-11-01T01:58:50.938077",
+    "imported_at": "2026-11-02T23:22:20.264526",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/brmnl/omarchy-astral-theme"
   },
   "type": "dark"

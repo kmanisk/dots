@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+# One generic, opt-in Proton game launcher. Does not mutate game installations.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: nonsteam-run [OPTIONS] <GAME.EXE|DIRECTORY> [-- GAME_ARGS...]
+  -p, --perf          ASUS Performance for this game; restore previous profile
+                       Registered heavy titles opt in automatically
+  -m, --mangohud      Enable MangoHud (off by default)
+  -l, --lsfg 2x|3x|4x Enable per-launch LSFG-VK environment profile
+      --prefix NAME   Isolated compatdata prefix name (or absolute directory)
+      --appid ID      Steam AppID metadata override
+      --ge|--slr|--exp Force a specific installed Proton runner
+      --nvapi         Opt in to NVIDIA NVAPI support (off by default)
+      --dry-run       Show resolved choices without launching or writing
+  NONSTEAM_PACING=saved|native165|native162|native60|fg164|fg165|fg120|fg60|fg160|mfg2|mfg3|mfg4
+  NONSTEAM_VRR=off|on|auto (default off; explicit opt-in only)
+  NONSTEAM_FPS_API=dxvk|vkd3d (preset cap backend)
+  NONSTEAM_NVIDIA=default|nvapi|recommended|recommended-rr|quality|balanced|performance|dlaa|reflex|gl-quality
+      --help          Show usage
+EOF
+}
+fail(){ printf 'nonsteam-run: %s\n' "$*" >&2; exit 2; }
+needarg(){ (($#>=2)) && [[ -n "$2" && "$2" != -* ]] || fail "missing value for $1"; }
+
+perf=0; mango=0; lsfg=''; prefix=''; appid=''; forced=''; nvapi=0; dry_run=0; target=''; game_args=()
+while (($#)); do
+    case "$1" in
+      -h|--help) usage; exit 0;;
+      -p|--perf) perf=1;shift;;
+      -m|--mangohud) mango=1;shift;;
+      -l|--lsfg|--prefix|--appid)
+          needarg "$@"
+          case "$1" in -l|--lsfg) lsfg=$2;; --prefix) prefix=$2;; --appid) appid=$2;; esac
+          shift 2;;
+      --lsfg=*) lsfg=${1#*=};shift;;
+      --prefix=*) prefix=${1#*=};shift;;
+      --appid=*) appid=${1#*=};shift;;
+      --ge|--slr|--exp) forced=${1#--};shift;;
+      --nvapi) nvapi=1;shift;;
+      --dry-run) dry_run=1;shift;;
+      --) shift;game_args=("$@");break;;
+      -*) fail "unknown option $1";;
+      *) [[ -z "$target" ]] || fail "extra positional argument $1 (use -- for game arguments)"
+         target=$1;shift;;
+    esac
+done
+[[ -n "$target" ]] || { usage >&2; fail 'missing game executable or folder'; }
+case "$lsfg" in ''|2|3|4|2x|3x|4x) :;; *) fail 'LSFG multiplier must be 2x, 3x or 4x';; esac
+# Optional per-launch pacing preset; never rewrite the game or its registry.
+base_fps=''
+native_sync=0
+mfg=0
+vrr=0
+case "${NONSTEAM_PACING:-saved}" in
+ saved) ;;
+ native165) lsfg=''; base_fps=165; native_sync=1;;
+ native60) lsfg=''; base_fps=60; native_sync=1;;
+ fg164) lsfg=2x; base_fps=82;;
+ fg165) lsfg=3x; base_fps=55;;
+ fg120) lsfg=2x; base_fps=60;;
+ fg60) lsfg=2x; base_fps=30;;
+ fg160) lsfg=4x; base_fps=40;;
+ native162) lsfg=''; base_fps=162; native_sync=1;;
+ mfg2|mfg3|mfg4) mfg=${NONSTEAM_PACING#mfg}; lsfg=''; nvapi=1;;
+ *) fail 'unknown NONSTEAM_PACING preset';;
+esac
+case "${NONSTEAM_VRR:-off}" in
+ auto) [[ "${NONSTEAM_PACING:-saved}" == saved ]] || vrr=1;;
+ on) vrr=1;;
+ off) vrr=0;;
+ *) fail 'NONSTEAM_VRR must be auto, on or off';;
+esac
+fps_api="${NONSTEAM_FPS_API:-dxvk}"
+case "$fps_api" in dxvk|vkd3d) ;; *) fail 'invalid NONSTEAM_FPS_API';; esac
+if [[ -n "$base_fps" ]]; then
+    unset DXVK_FRAME_RATE VKD3D_FRAME_RATE
+    if [[ "$fps_api" == dxvk ]]; then
+        export DXVK_CONFIG="${DXVK_CONFIG:+$DXVK_CONFIG; }dxgi.maxFrameRate = $base_fps; d3d9.maxFrameRate = $base_fps"
+    else
+        export VKD3D_FRAME_RATE="$base_fps"
+    fi
+fi
+if ((native_sync)); then
+    export DXVK_CONFIG="${DXVK_CONFIG:+$DXVK_CONFIG; }dxgi.syncInterval = 1; d3d9.presentInterval = 1"
+fi
+if ((mango)) && [[ -n "$lsfg" || -n "$base_fps" || "$mfg" != 0 ]]; then
+    export MANGOHUD_CONFIG="${MANGOHUD_CONFIG:+$MANGOHUD_CONFIG,}read_cfg,vsync=-1"
+    if [[ -n "$base_fps" || "$mfg" != 0 ]]; then MANGOHUD_CONFIG+=",fps_limit=0"; fi
+fi
+[[ -z "$appid" || "$appid" =~ ^[0-9]+$ ]] || fail '--appid must be digits'
+[[ -z "$prefix" || "$prefix" == /* || "$prefix" =~ ^[a-zA-Z0-9_.-]+$ ]] || fail '--prefix name must not contain slashes or traversal'
+[[ "$prefix" != . && "$prefix" != .. ]] || fail 'unsafe --prefix name'
+
+if [[ -d "$target" ]]; then
+    mapfile -d '' -t candidates < <(find "$target" -maxdepth 3 -type f -iname '*.exe' \
+       ! -iname '*unins*' ! -iname '*setup*' ! -iname '*install*' \
+       ! -iname '*crash*' ! -iname '*update*' ! -iname '*redist*' \
+       ! -iname '*vcredist*' ! -iname '*benchmark*' -print0 2>/dev/null)
+    ((${#candidates[@]})) || fail "no game .exe in $target"
+    if ((${#candidates[@]}==1));then
+        target=${candidates[0]}
+    else
+        # Exact directory-name match is safe; an arbitrary first found exe isn't.
+        dirname=$(basename "$(realpath -e "$target")")
+        matches=()
+        for candidate in "${candidates[@]}"; do
+            base=$(basename "$candidate");base=${base%.[eE][xX][eE]}
+            [[ "${base,,}" == "${dirname,,}" ]] && matches+=("$candidate")
+        done
+        ((${#matches[@]}==1)) || fail "ambiguous executables under $target; pass an explicit .exe"
+        target=${matches[0]}
+    fi
+fi
+[[ -f "$target" && "${target,,}" == *.exe ]] || fail "not a Windows .exe file: $target"
+exe=$(realpath -e -- "$target")
+exe_dir=$(dirname "$exe")
+exe_name=$(basename "$exe")
+exe_stem=${exe_name%.[eE][xX][eE]}
+# Exact installed title paths: heavy games opt in automatically, even when
+# launched from a desktop entry. Unknown titles keep their existing profile.
+case "$exe" in
+    "/mnt/Games/NonSteamGames/System Shock Remake/SystemShock.exe"|"/mnt/Games/NonSteamGames/RoboCop Rogue City - Unfinished Business/RoboCopUnfinishedBusiness.exe")
+        perf=1;;
+esac
+
+if [[ -z "$prefix" ]];then
+    # Keep preexisting executable-derived prefix naming for direct invocations.
+    slug=$(printf '%s' "$exe_stem" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g;s/^-+|-+$//g')
+    [[ -n "$slug" ]] || fail 'cannot derive prefix name; use --prefix'
+    prefix=$slug
+fi
+if [[ "$prefix" == /* ]];then
+    prefix_path=$prefix
+else
+    prefix_path="$HOME/.local/share/Steam/steamapps/compatdata/$prefix"
+fi
+if [[ -z "$appid" ]];then
+    if [[ -s "$exe_dir/steam_appid.txt" ]];then
+        IFS= read -r appid < "$exe_dir/steam_appid.txt" || true
+        appid=${appid//$'\r'/};appid=${appid//[[:space:]]/}
+        [[ "$appid" =~ ^[0-9]+$ ]] || fail "invalid Steam AppID in $exe_dir/steam_appid.txt"
+    else
+        # Compatibility metadata only. Preserve old executable-derived hash.
+        hex=$(printf '%s' "$exe_name" | md5sum);hex=${hex:0:8}
+        appid=$((16#$hex % 10000000 + 2000000000))
+    fi
+fi
+steam_root="$HOME/.local/share/Steam"
+case "$forced" in
+ ge|'') ge_bin="$steam_root/compatibilitytools.d/GE-Proton11-7-x86_64/proton";;
+ slr) ge_bin="$steam_root/compatibilitytools.d/proton-cachyos-slr/proton";;
+ exp) ge_bin="$steam_root/steamapps/common/Proton - Experimental/proton";;
+esac
+if [[ -n "$forced" ]];then
+    [[ -f "$ge_bin" ]] || fail "requested Proton runner not installed: $forced"
+    proton=$ge_bin
+else
+    proton=''
+    for path in "$steam_root/compatibilitytools.d/GE-Proton11-7-x86_64/proton" \
+         "$steam_root/compatibilitytools.d/proton-cachyos-slr/proton" \
+         "$steam_root/steamapps/common/Proton - Experimental/proton";do
+        if [[ -f "$path" ]];then proton=$path;break;fi
+    done
+    [[ -n "$proton" ]] || fail 'no supported Proton runner found'
+fi
+
+# Explicit NVIDIA profiles are scoped to this process tree.
+source "$HOME/.local/lib/nvidia-game.sh"
+nvidia_profile="${NONSTEAM_NVIDIA:-default}"
+nvidia_profile_valid "$nvidia_profile" || fail 'unknown NONSTEAM_NVIDIA profile'
+if nvidia_profile_nvapi "$nvidia_profile";then nvapi=1;fi
+nvidia_profile_apply "$nvidia_profile"
+if ((dry_run)); then
+    printf 'NVIDIA_PROFILE=%s
+' "$nvidia_profile"
+    env | grep -E '^(DXVK_NVAPI_|__GL_)' | sort || :
+    printf 'EXE=%s\nPREFIX=%s\nPROTON=%s\nAPPID=%s\nPERF=%s\nMANGOHUD=%s\nLSFG=%s\nNVAPI=%s\n' \
+       "$exe" "$prefix_path" "$proton" "$appid" "$perf" "$mango" "${lsfg:-off}" "$nvapi"
+    multiplier=1; [[ -z "$lsfg" ]] || multiplier=${lsfg%x}
+    output=default; [[ -z "$base_fps" ]] || output=$((base_fps * multiplier))
+    printf 'BASE_FPS=%s\nTARGET_FPS=%s\nFPS_API=%s\nDXVK_CONFIG=%s\nVKD3D_FRAME_RATE=%s\nMANGOHUD_CONFIG=%s\n' "${base_fps:-default}" "$output" "$fps_api" "${DXVK_CONFIG:-}" "${VKD3D_FRAME_RATE:-}" "${MANGOHUD_CONFIG:-}"
+    printf 'DLSS_MFG=%s\nVRR_REQUEST=%s\n' "$mfg" "$vrr"
+    exit 0
+fi
+
+# Validate before creating a prefix, touching power settings or switching workspaces.
+[[ -x "$proton" ]] || fail "Proton runner is not executable: $proton"
+if [[ -n "$lsfg" ]];then
+    [[ -f "$HOME/.config/lsfg-vk/lsfg-vk.dll" ]] || fail 'LSFG DLL missing (~/.config/lsfg-vk/lsfg-vk.dll)'
+fi
+source "$HOME/.local/lib/game-display.sh"
+game_scale_reserve || exit 3
+
+mkdir -p -- "$prefix_path"
+# Exact-prefix lock prevents duplicate starts and unsafe concurrent prefix use.
+# Unlike pgrep -f, it cannot match the wrapper's own executable argument.
+runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
+mkdir -p -- "$runtime/nonsteam-run"
+key=$(printf '%s' "$prefix_path" | sha256sum);key=${key%% *}
+exec {game_lock}>"$runtime/nonsteam-run/$key.lock"
+flock -n "$game_lock" || { echo "nonsteam-run: prefix already in use: $prefix_path" >&2;exit 3; }
+
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="$steam_root"
+export STEAM_COMPAT_DATA_PATH="$prefix_path"
+export SteamAppId="$appid" SteamGameId="$appid"
+mode=${GPU_MODE:-}
+if [[ -z "$mode" ]];then
+    if [[ -r "$runtime/gpu_mode" ]];then IFS= read -r mode < "$runtime/gpu_mode" || true;fi
+    [[ -n "$mode" ]] || mode=$(supergfxctl -g 2>/dev/null || true)
+fi
+case "$mode" in
+ Hybrid) export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only LIBVA_DRIVER_NAME=iHD;;
+ AsusMuxDgpu) unset __NV_PRIME_RENDER_OFFLOAD __GLX_VENDOR_LIBRARY_NAME; export __VK_LAYER_NV_optimus=NVIDIA_only LIBVA_DRIVER_NAME=nvidia;;
+ *) export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only;;
+esac
+unset PIPEWIRE_NODE PULSE_SINK
+export VKD3D_CONFIG="${VKD3D_CONFIG:-no_upload_hvv,force_host_cached}"
+export PROTON_ENABLE_NVAPI="$nvapi"
+# Modern Proton defaults to NVAPI on; disabling requires the explicit flag.
+if ((nvapi)); then
+    unset PROTON_DISABLE_NVAPI
+    export DXVK_ENABLE_NVAPI=1
+else
+    export PROTON_DISABLE_NVAPI=1
+    unset DXVK_ENABLE_NVAPI
+fi
+if ((mfg)); then
+    # NVAPI counts generated frames, not total frames: 1/2/3 = 2x/3x/4x.
+    export DXVK_NVAPI_DRS_NGX_DLSSG_MULTI_FRAME_COUNT="$((mfg-1))"
+    export DXVK_NVAPI_DRS_NGX_DLSS_FG_OVERRIDE=on
+    export PROTON_ENABLE_NGX_UPDATER=1
+fi
+if ((mango));then export MANGOHUD=1;else export MANGOHUD=0;fi
+if [[ -n "$lsfg" ]];then
+    export LSFGVK_ENV=1 LSFGVK_MULTIPLIER="${lsfg%x}"
+    export LSFGVK_DLL_PATH="$HOME/.config/lsfg-vk/lsfg-vk.dll"
+    export LSFGVK_FLOW_SCALE="${LSFGVK_FLOW_SCALE:-1.0}"
+    export LSFGVK_PERFORMANCE_MODE="${LSFGVK_PERFORMANCE_MODE:-1}"
+    export LSFGVK_PACING_MODE="${LSFGVK_PACING_MODE:-vsync}"
+    export LSFGVK_OVERRIDE_PRESENT_MODE="${LSFGVK_OVERRIDE_PRESENT_MODE:-1}"
+    unset DISABLE_LSFGVK LSFGVK_PROFILE
+else
+    export DISABLE_LSFGVK=1
+    unset LSFGVK_ENV LSFGVK_PROFILE LSFGVK_MULTIPLIER LSFGVK_DLL_PATH LSFGVK_FLOW_SCALE LSFGVK_PERFORMANCE_MODE LSFGVK_PACING_MODE LSFGVK_OVERRIDE_PRESENT_MODE
+fi
+# Never create/overwrite files in the game directory as a side effect.
+if [[ ! -e "$exe_dir/dxvk.conf" && -z "${DXVK_CONFIG_FILE:-}" ]];then
+    [[ -f "$HOME/.config/nonsteam-run/dxvk.conf" ]] && export DXVK_CONFIG_FILE="$HOME/.config/nonsteam-run/dxvk.conf"
+fi
+
+source "$HOME/.local/lib/game-power.sh"
+vrr_output=''; vrr_changed=0
+restore_vrr(){
+    if ((vrr_changed)); then
+        swaymsg output "$vrr_output" adaptive_sync off >/dev/null 2>&1 || true
+    fi
+}
+restore_scale() {
+    game_scale_restore
+}
+cleanup(){
+    game_power_restore
+    restore_scale
+    restore_vrr
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if ((perf));then
+    game_power_begin || fail 'could not acquire or enable ASUS Performance'
+fi
+if ((vrr)) && [[ -n "${SWAYSOCK:-}" ]]; then
+    # Single owner for temporary VRR state; no changes to other monitors.
+    exec {vrr_lock}>"$runtime/nonsteam-run/vrr.lock"
+    if flock -n "$vrr_lock"; then
+        vrr_output=$(swaymsg -r -t get_outputs 2>/dev/null | jq -r '[.[] | select(.active and (.name|startswith("eDP-")) and .adaptive_sync_status=="disabled")] | if length==1 then .[0].name else empty end') || vrr_output=''
+        if [[ -n "$vrr_output" ]]; then
+            if swaymsg -r output "$vrr_output" adaptive_sync on 2>/dev/null | jq -e 'length>0 and all(.[]; .success)' >/dev/null; then
+                vrr_changed=1
+            else
+                printf 'nonsteam-run: adaptive sync unavailable; continuing without VRR\n' >&2
+            fi
+        fi
+    else
+        printf 'nonsteam-run: another launch owns VRR state\n' >&2
+    fi
+fi
+if [[ -n "${SWAYSOCK:-}" ]];then
+    game_scale_begin
+    swaymsg 'workspace number 4' >/dev/null 2>&1 || true
+elif [[ -n "${WAYLAND_DISPLAY:-}" ]];then
+    swaymsg 'workspace number 4' >/dev/null 2>&1 || true
+fi
+cd "$exe_dir"
+# Do not kill wineserver or touch existing game prefix/saves: Proton owns lifecycle.
+"$proton" run "$exe" "${game_args[@]}"

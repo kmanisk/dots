@@ -1,0 +1,578 @@
+#!/usr/bin/env python3
+"""sway-session-save: on-demand Sway session save. No daemon, stdlib only.
+
+Usage: sway-session-save [--all] [--quiet] [--shutdown]
+  --all       save every active workspace (except gaming ws4, scratchpad)
+  bare        save only the focused workspace
+  --quiet     suppress desktop notification (status still goes to stdout/journal)
+  --shutdown  keep a valid snapshot saved within the previous 90 seconds
+              (systemd ExecStop only; avoids overwriting a powermenu save)
+
+Writes ~/.config/sway/session/session.json atomically, rotating the
+previous valid snapshot to session.json.prev. A failed, empty, or
+unusable snapshot NEVER replaces a valid session file.
+
+Exit codes: 0 saved (or nothing new to save), 1 aborted to protect
+the existing session (no Sway, bad tree, empty snapshot, write error).
+"""
+import json
+import fcntl
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+SAVE_DIR = Path.home() / ".config" / "sway" / "session"
+SESSION = SAVE_DIR / "session.json"
+PREV = SAVE_DIR / "session.json.prev"
+BACKUP_DIR = SAVE_DIR / "backups"
+MAX_BACKUPS = 8
+STEAM_KILLED = SAVE_DIR / "steam_was_killed"
+NL_STATE = Path.home() / ".config" / "nightlight_state"
+BAR_STATE = Path.home() / ".local" / "state" / "sway" / "bar_state"
+TOGGLE_NL = Path.home() / ".local" / "bin" / "toggle-nightlight"
+SKIP_WS = {"4", "__i3_scratch"}
+FORMAT_VERSION = 2
+
+
+def log(msg):
+    print(f"[session] {msg}", flush=True)
+
+
+def runtime_dir():
+    d = os.environ.get("XDG_RUNTIME_DIR")
+    if d:
+        return Path(d)
+    return Path(f"/run/user/{os.getuid()}")
+
+
+def discover_socket():
+    """Find a live Sway IPC socket without hardcoding UID/PID paths."""
+    tried = []
+    for cand in (os.environ.get("SWAYSOCK"), os.environ.get("I3SOCK")):
+        if cand:
+            tried.append(cand)
+    try:
+        tried.extend(sorted((str(p) for p in runtime_dir().glob("sway-ipc.*.sock")), reverse=True))
+    except OSError:
+        pass
+    for sock in tried:
+        if not sock:
+            continue
+        try:
+            subprocess.check_output(
+                ["swaymsg", "-s", sock, "-t", "get_version"],
+                stderr=subprocess.DEVNULL, timeout=5)
+            os.environ["SWAYSOCK"] = sock
+            return sock
+        except Exception:
+            continue
+    return None
+
+
+def msg(sock, *args):
+    try:
+        out = subprocess.check_output(
+            ["swaymsg", "-s", sock, "-t", *args],
+            stderr=subprocess.DEVNULL, timeout=10)
+        return json.loads(out)
+    except Exception:
+        return None
+
+
+def walk(node, cur_ws, out):
+    if node.get("type") == "workspace":
+        cur_ws = str(node.get("num") or node.get("name"))
+        out.setdefault(cur_ws, [])
+    # NOTE: on Sway, `window` is the X11 window ID and is None for
+    # Wayland-native views. A live view always has a `pid`, so pid (or
+    # window) is the correct presence test. True placeholders have neither.
+    if (node.get("window") or node.get("pid")) and cur_ws and cur_ws not in SKIP_WS:
+        props = node.get("window_properties", {}) or {}
+        out[cur_ws].append({
+            "pid": node.get("pid"),
+            "app_id": (node.get("app_id") or "").lower(),
+            "class": str(props.get("class", "") or "").lower(),
+            "instance": str(props.get("instance", "") or "").lower(),
+            "title": str(node.get("name") or ""),
+        })
+    for child in node.get("nodes", []) + node.get("floating_nodes", []):
+        walk(child, cur_ws, out)
+
+
+def cmdline_of(pid):
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        return [p.decode(errors="replace") for p in raw if p]
+    except Exception:
+        return []
+
+
+def cwd_of(pid):
+    try:
+        p = Path(f"/proc/{pid}/cwd")
+        if p.exists():
+            resolved = str(p.resolve())
+            if Path(resolved).is_dir():
+                return resolved
+        return str(Path.home())
+    except Exception:
+        return str(Path.home())
+
+
+def terminal_cwd_from_title(title):
+    """Recover a terminal's cwd from the Fish/Pure window title.
+
+    Foot server mode reports the shared server PID for every surface, so
+    /proc/<sway-pid>/cwd is the server cwd, not the shell cwd. Pure's vendor
+    fish_title uses "<cwd> - <command>" (or "<cwd>: <last> - <command>").
+    Only accept an existing absolute/home-relative directory; otherwise the
+    caller falls back to process-tree lookup or HOME.
+    """
+    text = str(title or "").strip()
+    if " - " not in text:
+        return None
+    left, _command = text.rsplit(" - ", 1)
+    cwd_text = left.split(": ", 1)[0].strip()
+    if not (cwd_text == "~" or cwd_text.startswith("~/") or cwd_text.startswith("/")):
+        return None
+    candidate = Path(os.path.expanduser(cwd_text))
+    try:
+        return str(candidate) if candidate.is_dir() else None
+    except OSError:
+        return None
+
+
+def get_all_descendants(pid):
+    """Return all recursive descendant PIDs of *pid* from /proc."""
+    kids = []
+    try:
+        for p in Path("/proc").iterdir():
+            if not p.name.isdigit():
+                continue
+            try:
+                status = (p / "status").read_text(errors="replace")
+                for line in status.splitlines():
+                    if line.startswith("PPid:") and int(line.split()[1]) == pid:
+                        kids.append(int(p.name))
+                        break
+            except (OSError, ValueError):
+                continue
+    except Exception:
+        return []
+
+    all_kids = list(kids)
+    for k in kids:
+        all_kids.extend(get_all_descendants(k))
+    return all_kids
+
+
+def find_foot_child_cwd(server_pid, title):
+    """Recover terminal cwd by inspecting direct children of the foot server.
+
+    Used when window title parsing fails (e.g. applications like btop, nvim, top
+    that override the window title).
+    """
+    if not server_pid:
+        return None
+    try:
+        direct = []
+        for p in Path("/proc").iterdir():
+            if not p.name.isdigit():
+                continue
+            try:
+                status = (p / "status").read_text(errors="replace")
+                for line in status.splitlines():
+                    if line.startswith("PPid:") and int(line.split()[1]) == server_pid:
+                        direct.append(int(p.name))
+                        break
+            except (OSError, ValueError):
+                continue
+
+        if not direct:
+            return None
+
+        # If only one child exists under the server, its cwd is the only candidate
+        if len(direct) == 1:
+            c = Path(f"/proc/{direct[0]}/cwd")
+            if c.exists():
+                r = str(c.resolve())
+                if r != "/" and Path(r).is_dir():
+                    return r
+
+        # If multiple children, match descendant process names with title
+        title_lower = str(title or "").lower()
+        for child in direct:
+            desc = get_all_descendants(child)
+            for d in [child] + desc:
+                try:
+                    comm = Path(f"/proc/{d}/comm").read_text(errors="replace").strip().lower()
+                    if comm and comm in title_lower:
+                        c = Path(f"/proc/{child}/cwd")
+                        if c.exists():
+                            r = str(c.resolve())
+                            if r != "/" and Path(r).is_dir():
+                                return r
+                except OSError:
+                    continue
+    except Exception:
+        pass
+    return None
+
+
+def working_directory_for(cmd, pid, title):
+    """Return the restorable cwd for a saved application.
+
+    Terminal server processes are special: never use the Foot server cwd as
+    per-window state. Prefer window title parsing, fall back to process-tree
+    inspection under the server PID, and finally fall back to HOME.
+    """
+    base = Path(cmd[0]).name.lower() if cmd else ""
+    if base in {"foot", "footclient", "alacritty", "ghostty", "kitty"}:
+        # Tier 1: fish_title prompt parsing
+        cwd = terminal_cwd_from_title(title)
+        if cwd:
+            return cwd
+        # Tier 2: process tree inspection of foot server children
+        cwd = find_foot_child_cwd(pid, title)
+        if cwd:
+            return cwd
+        return str(Path.home())
+    return cwd_of(pid) if pid else str(Path.home())
+
+
+def normalize(cmd, pid=None, title=""):
+    """Normalize process command lines to canonical session commands.
+
+    Terminals always normalize to clean terminal windows ('footclient').
+    CLI tools, conversations, and subshell processes are never auto-reopened.
+    """
+    if not cmd:
+        return []
+    s = " ".join(cmd).lower()
+    if any(x in s for x in ("scratch-term", "scratch-notes", "meetingly", "wl-mirror", "wl_mirror")):
+        return []
+    if "steam" in s:
+        return ["steam"]
+    if "brave" in s:
+        return ["brave-origin"]
+    if "zed" in s:
+        return ["zed"]
+    if "foot" in s or "alacritty" in s or "ghostty" in s or "kitty" in s:
+        return ["footclient"]
+    base = Path(cmd[0]).name
+    kept = [base] + [a for a in cmd[1:]
+                     if "/tmp/" not in a and "socket" not in a.lower()]
+    return kept
+
+
+def fallback_launch(win):
+    for key, launch in (("brave", ["brave-origin"]),
+                        ("firefox", ["firefox"]),
+                        ("librewolf", ["librewolf"]),
+                        ("zed", ["zed"]),
+                        ("foot", ["footclient"]),
+                        ("alacritty", ["footclient"]),
+                        ("ghostty", ["footclient"]),
+                        ("thunar", ["thunar"]),
+                        ("steam", ["steam"])):
+        if key in win["app_id"] or key in win["class"] or key in win["instance"]:
+            return launch
+    return []
+
+
+def night_light_enabled():
+    """Read applied wl-gammarelay temperature, not daemon presence.
+
+    The daemon runs for brightness control even when night light is off.
+    Fall back to the user preference only if D-Bus is unavailable.
+    """
+    try:
+        result = subprocess.check_output(
+            ["busctl", "--user", "get-property", "rs.wl-gammarelay", "/",
+             "rs.wl.gammarelay", "Temperature"],
+            stderr=subprocess.DEVNULL, timeout=2, text=True).split()
+        if len(result) == 2 and result[0] == "q":
+            return int(result[1]) < 6500
+    except (OSError, subprocess.CalledProcessError,
+            subprocess.TimeoutExpired, ValueError):
+        pass
+    try:
+        preference = NL_STATE.read_text().strip().lower()
+        if preference in ("on", "1"):
+            return True
+        if preference in ("off", "0", "disabled"):
+            return False
+    except OSError:
+        pass
+    return None
+
+
+def proc_running(name):
+    try:
+        subprocess.check_output(["pgrep", "-x", name],
+                                stderr=subprocess.DEVNULL, timeout=5)
+        return True
+    except Exception:
+        return False
+
+
+def capture_system_state(sock):
+    """Best-effort snapshot of desktop state from LIVE authoritative
+    sources (never stale config alone). Returns {} on total failure;
+    never raises, never aborts the workspace save."""
+    state = {}
+    try:
+        # wl-gammarelay serves brightness even when night light is off.
+        nl_on = night_light_enabled()
+        if nl_on is not None:
+            state["night_light"] = {"enabled": nl_on}
+    except Exception:
+        pass
+    try:
+        # Bottom bar: live swaybar mode first, state file as fallback.
+        bar_on = None
+        cfg = msg(sock, "get_bar_config", "bar-0")
+        if isinstance(cfg, dict) and cfg.get("mode"):
+            bar_on = cfg["mode"] == "dock"
+        if bar_on is None:
+            try:
+                bar_on = BAR_STATE.read_text().strip().lower() in (
+                    "true", "1", "shown", "on")
+            except OSError:
+                bar_on = None
+        if bar_on is not None:
+            state["bottom_bar"] = {"enabled": bar_on}
+    except Exception:
+        pass
+    return state
+
+
+def notify(summary, body):
+    try:
+        subprocess.call(["notify-send", "-i", "document-save", summary, body],
+                        timeout=5)
+    except Exception:
+        pass
+
+
+def valid_session_file(path):
+    """True only for a readable session snapshot with at least one workspace."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    ws = data.get("workspaces")
+    return isinstance(ws, dict) and bool(ws) and all(
+        isinstance(k, str) and re.fullmatch(r"[0-9]+", k)
+        and isinstance(entries, list) and bool(entries)
+        and all(isinstance(e, dict) and isinstance(e.get("command"), list)
+                and bool(e["command"]) and all(isinstance(a, str) and "\0" not in a for a in e["command"])
+                and bool(e["command"][0])
+                and isinstance(e.get("working_directory", ""), str)
+                for e in entries)
+        for k, entries in ws.items()
+    )
+
+
+def atomic_copy(src, dst):
+    """Copy *src* to *dst* without exposing a partially-written backup."""
+    tmp = dst.with_name(dst.name + ".tmp")
+    data = src.read_bytes()
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, dst)
+
+
+def backup_current_session():
+    """Preserve the current valid snapshot before replacing it.
+
+    `session.json.prev` remains the immediate rollback target and a bounded
+    history keeps the last few known-good snapshots for recovery from repeated
+    bad saves. Invalid current files are never promoted into backup slots.
+    """
+    if not SESSION.exists() or not valid_session_file(SESSION):
+        return False
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    atomic_copy(SESSION, PREV)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    atomic_copy(SESSION, BACKUP_DIR / f"session-{stamp}.json")
+    backups = sorted(BACKUP_DIR.glob("session-*.json"), reverse=True)
+    for old in backups[MAX_BACKUPS:]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    return True
+
+
+def main():
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(__doc__.strip())
+        return 0
+    try:
+        SAVE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (SAVE_DIR / ".save.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                log("save already running; keeping previous session")
+                return 1
+            return save_locked()
+    except OSError as exc:
+        log(f"cannot acquire save lock: {exc}")
+        return 1
+
+
+def save_locked():
+    quiet = "--quiet" in sys.argv
+    # The shutdown unit may run just after powermenu has made a valid save.
+    # Do not replace that fresh complete snapshot with a partial teardown tree.
+    if "--shutdown" in sys.argv and valid_session_file(SESSION):
+        try:
+            age = time.time() - SESSION.stat().st_mtime
+            if 0 <= age < 90:
+                log("skipped: recent pre-shutdown snapshot preserved")
+                return 0
+        except OSError:
+            pass
+    sock = discover_socket()
+    if not sock:
+        log("no running Sway session, keeping previous session")
+        return 1
+    tree = msg(sock, "get_tree")
+    if not isinstance(tree, dict) or "nodes" not in tree:
+        log("invalid: swaymsg tree unusable, keeping previous session")
+        return 1
+
+    ws_map = {}
+    walk(tree, None, ws_map)
+
+    # Steam lifecycle: record whether Steam is alive at save time so restore
+    # won't resurrect a deliberately killed Steam. Updated on --all saves only.
+    if "--all" in sys.argv:
+        SAVE_DIR.mkdir(parents=True, exist_ok=True)
+        steam_alive = any("steam" in (w["app_id"] + w["class"] + w["instance"])
+                          for wins in ws_map.values() for w in wins)
+        # Persist tmux session state if server is running
+        try:
+            resurrect_save = Path.home() / ".config" / "tmux" / "plugins" / "tmux-resurrect" / "scripts" / "save.sh"
+            if resurrect_save.is_file():
+                subprocess.run(["tmux", "run-shell", str(resurrect_save)], capture_output=True, timeout=2)
+        except Exception:
+            pass
+
+    workspaces = msg(sock, "get_workspaces") or []
+    focused = next((str(w.get("num") or w.get("name"))
+                    for w in workspaces if w.get("focused")), None)
+
+    if "--all" in sys.argv:
+        targets = {w: v for w, v in ws_map.items() if v}
+    else:
+        targets = {focused: ws_map.get(focused, [])} if focused else {}
+
+    snapshot = {"version": FORMAT_VERSION, "workspaces": {}}
+    if focused:
+        snapshot["focused_workspace"] = focused
+    sys_state = capture_system_state(sock)
+    if sys_state:
+        snapshot["system_state"] = sys_state
+
+    # Apps that can legitimately have multiple windows open at once.
+    MULTI_INSTANCE = {"alacritty", "ghostty", "foot", "footclient", "kitty"}
+
+    for ws, wins in targets.items():
+        entries = []
+        # seen maps cmd_tuple -> count, so multi-instance apps can repeat.
+        seen: dict = {}
+        for w in wins:
+            pid = w["pid"]
+            title = w.get("title", "")
+            cmd = normalize(cmdline_of(pid), pid=pid, title=title) if pid else []
+            if not cmd:
+                cmd = fallback_launch(w)
+            if not cmd:
+                continue
+            key = tuple(cmd)
+            base = Path(cmd[0]).name.lower()
+            if base not in MULTI_INSTANCE and key in seen:
+                # Single-instance app already recorded — skip duplicate.
+                continue
+            seen[key] = seen.get(key, 0) + 1
+            workdir = working_directory_for(cmd, pid, title)
+            # Default bare shell on ws1 or root cwd resets to HOME
+            if base in MULTI_INSTANCE and workdir == "/":
+                workdir = str(Path.home())
+            entries.append({
+                "command": cmd,
+                "working_directory": workdir,
+                "app_id": w["app_id"], "class": w["class"],
+            })
+        if entries and re.fullmatch(r"[0-9]+", str(ws)):
+            snapshot["workspaces"][ws] = entries
+
+    if not snapshot["workspaces"]:
+        log("skipped: snapshot empty, keeping previous session")
+        return 1
+
+    tmp = SAVE_DIR / "session.json.tmp"
+    try:
+        SAVE_DIR.mkdir(parents=True, exist_ok=True)
+        with open(tmp, "w") as f:
+            json.dump(snapshot, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        if not valid_session_file(tmp):
+            tmp.unlink(missing_ok=True)
+            log("invalid: candidate snapshot rejected, keeping previous session")
+            return 1
+
+        # Copy previous valid snapshot to rollback/history first.
+        backup_current_session()
+        os.replace(tmp, SESSION)
+    except OSError as e:
+        try:
+            tmp.unlink(missing_ok=True)
+        except Exception:
+            pass
+        log(f"invalid: write failed ({e}), keeping previous session")
+        return 1
+
+    if "--all" in sys.argv:
+        try:
+            if steam_alive:
+                STEAM_KILLED.unlink(missing_ok=True)
+            else:
+                STEAM_KILLED.touch()
+        except OSError as exc:
+            log(f"warning: Steam marker update failed: {exc}")
+
+    # One-time migration: drop legacy per-workspace files after a good save.
+    for f in SAVE_DIR.glob("workspace_*.json"):
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+    names = ", ".join(sorted(snapshot["workspaces"]))
+    log(f"saved workspaces: {names}")
+    for key, label, on_word, off_word in (
+            ("night_light", "night-light", "on", "off"),
+            ("bottom_bar", "bottom-bar", "shown", "hidden")):
+        sub = sys_state.get(key, {}) if isinstance(sys_state, dict) else {}
+        if isinstance(sub, dict) and isinstance(sub.get("enabled"), bool):
+            log(f"{label}: {on_word if sub['enabled'] else off_word}")
+    if not quiet:
+        notify("Sway Session", f"Saved workspaces: {names}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

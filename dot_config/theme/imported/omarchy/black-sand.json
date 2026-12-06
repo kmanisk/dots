@@ -245,10 +245,9 @@
     "author": "pkovzz",
     "branch": "master",
     "commit": "d4b77e86095160ea091209524442285f254e3ea8",
-    "imported_at": "2026-11-01T01:59:15.640915",
+    "imported_at": "2026-11-02T23:27:21.296828",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/pkovzz/omarchy-black-sand-theme"
   },
   "type": "dark"

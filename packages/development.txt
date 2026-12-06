@@ -20,3 +20,4 @@ swtpm
 freerdp
 tigervnc
 simde
+pnpm

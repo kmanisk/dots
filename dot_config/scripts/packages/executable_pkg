@@ -1,0 +1,613 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# pkg - Fast interactive package manager wrapper for Arch Linux (pacman & paru)
+# Provides fzf-powered interactive installation, uninstallation, AUR management,
+# orphan cleaning, and package browsing with rich live previews.
+# Inspired by Omarchy's fzf package management tools.
+# ==============================================================================
+
+set -eo pipefail
+
+# AUR names: prefer the newest available index; never block picker startup
+# on network I/O when a usable cache exists.
+aur_index_dir() { printf '%s/pkg\n' "${XDG_CACHE_HOME:-$HOME/.cache}"; }
+
+aur_index_path() {
+  local own fallback
+  own="$(aur_index_dir)/packages.aur"
+  fallback="${XDG_CACHE_HOME:-$HOME/.cache}/paru/packages.aur"
+  if [[ -s "$own" && ( ! -s "$fallback" || ! "$fallback" -nt "$own" ) ]]; then
+    printf '%s\n' "$own"
+  elif [[ -s "$fallback" ]]; then
+    printf '%s\n' "$fallback"
+  else
+    return 1
+  fi
+}
+
+aur_index_fresh() {
+  local cache mtime now
+  cache=$(aur_index_path) || return 1
+  mtime=$(stat -c %Y -- "$cache") || return 1
+  now=$(date +%s)
+  (( now >= mtime && now - mtime < 86400 ))
+}
+
+# Lock across concurrent pkg invocations; preserve the old index on errors.
+# A failed auto attempt is throttled for ten minutes; manual refresh bypasses it.
+aur_refresh() (
+  local policy="${1:-auto}" dir stamp now last tmp
+  dir=$(aur_index_dir)
+  mkdir -p -- "$dir" || return 1
+  exec 9>"$dir/refresh.lock"
+  if ! flock -n 9; then
+    # Join an in-flight refresh instead of starting a duplicate fetch.
+    flock -w 25 9 || return 1
+    aur_index_fresh
+    return
+  fi
+  if [[ "$policy" == auto ]] && aur_index_fresh; then return 0; fi
+  stamp="$dir/last-attempt"
+  if [[ "$policy" == auto && -f "$stamp" ]]; then
+    last=$(stat -c %Y "$stamp")
+    now=$(date +%s)
+    if (( now >= last && now - last < 600 )); then return 1; fi
+  fi
+  touch -- "$stamp"
+  tmp=$(mktemp -d "$dir/.refresh.XXXXXX") || return 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  trap 'exit 130' INT TERM HUP
+  curl -fLsS --connect-timeout 5 --max-time 20 \
+    https://aur.archlinux.org/packages.gz -o "$tmp/packages.gz" || return 1
+  gzip -dc "$tmp/packages.gz" >"$tmp/names" || return 1
+  # Reject truncated, malformed or implausibly small responses.
+  LC_ALL=C awk '
+    /^#/ {next}
+    /^[A-Za-z0-9@._+][A-Za-z0-9@._+-]*$/ {print; n++; next}
+    {bad=1}
+    END {if (bad || n < 1000) exit 1}
+  ' "$tmp/names" >"$tmp/validated" || return 1
+  LC_ALL=C sort -u "$tmp/validated" >"$tmp/index" || return 1
+  mv -f -- "$tmp/index" "$dir/packages.aur"
+)
+
+aur_names() {
+  local cache
+  if cache=$(aur_index_path); then
+    cat -- "$cache"
+  else
+    return 1
+  fi
+}
+
+# Header changes and reload are executed by a pre-bound fzf action; the
+# private Unix socket accepts only a fixed trigger (no unsafe listener).
+aur_header() {
+  local cache
+  if [[ -n "${1:-}" ]]; then printf '%s | ' "$1"; fi
+  if cache=$(aur_index_path); then
+    printf 'AUR index: %s | ' "$(date -r "$cache" +%Y-%m-%d)"
+  else
+    printf 'AUR index unavailable | '
+  fi
+  printf '%s' '[Tab] Select | [Enter] Install | [Alt-r/a/l] Repo/AUR/All | [Alt-b/B] PKGBUILD/Info'
+}
+
+aur_notify_action() {
+  local status header
+  status=$(cat "$PKG_PREVIEW_DIR/refresh-status" 2>/dev/null) || return 0
+  if [[ "$status" == ok ]]; then
+    header=$(aur_header 'Updated')
+    case "${FZF_PROMPT:-}" in
+      'Install (aur)> ') printf 'reload-sync("$PKG_SELF" _rows aur)+' ;;
+      'Install (all)> ') printf 'reload-sync("$PKG_SELF" _rows all)+' ;;
+    esac
+  else
+    header=$(aur_header 'Refresh unavailable; cached data retained')
+  fi
+  printf 'change-header(%s)\n' "$header"
+}
+
+aur_picker_refresh() {
+  local dir=$1 status=ok i
+  aur_refresh auto || status=failed
+  [[ -d "$dir" ]] || return 0
+  printf '%s\n' "$status" >"$dir/refresh-status" || return 0
+  for ((i=0; i<40; i++)); do
+    [[ -d "$dir" ]] || return 0
+    if [[ -S "$dir/refresh.sock" ]] &&
+      curl -fsS --max-time 1 --unix-socket "$dir/refresh.sock" \
+        -H "x-api-key: ${FZF_API_KEY:-}" -X POST --data 'trigger(f12)' \
+        http://localhost/ >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.1
+  done
+}
+
+pkg_preview() {
+  local mode=$1 name=$2 kind=$3 cache_file= temp rc=0
+  [[ "$name" =~ ^[[:alnum:]@._+][[:alnum:]@._+-]*$ ]] || return 2
+  if [[ "$kind" == info && "$mode" != aur ]] &&
+     pacman --color=always -Si "$name" 2>/dev/null; then
+    return 0
+  fi
+  if [[ "$mode" == repo && "$kind" == info ]]; then
+    printf 'Repository metadata unavailable for %s.\n' "$name"
+    return 1
+  fi
+  if [[ -n "${PKG_PREVIEW_DIR:-}" && -d "$PKG_PREVIEW_DIR" ]]; then
+    cache_file="$PKG_PREVIEW_DIR/$kind-$name"
+    if [[ -s "$cache_file" ]]; then
+      cat -- "$cache_file"
+      return
+    fi
+    temp=$(mktemp "$PKG_PREVIEW_DIR/.preview.XXXXXX")
+  else
+    temp=$(mktemp)
+  fi
+  trap 'rm -f -- "$temp"' EXIT
+  trap 'exit 130' INT TERM HUP
+  printf 'Fetching AUR %s for %s...\n' "$kind" "$name"
+  sleep 0.15
+  case "$kind" in
+    info) timeout --foreground -k 1s 6s paru --color=always -Si "aur/$name" >"$temp" 2>&1 || rc=$? ;;
+    build) timeout --foreground -k 1s 6s paru -Gpa "$name" >"$temp" 2>&1 || rc=$? ;;
+    *) return 2 ;;
+  esac
+  if (( rc != 0 )); then
+    printf '\nAUR request failed (exit %s). Move away and back to retry.\n' "$rc"
+    cat -- "$temp"
+    return "$rc"
+  fi
+  cat -- "$temp"
+  if [[ -n "$cache_file" && -s "$temp" ]]; then
+    mv -f -- "$temp" "$cache_file"
+  fi
+}
+
+case "${1:-}" in
+  refresh)
+    printf 'Refreshing AUR index only (no package database changes)...\n'
+    if aur_refresh manual; then
+      printf 'AUR index refreshed.\n'
+    else
+      printf 'AUR refresh failed; previous index retained if available.\n' >&2
+      exit 1
+    fi
+    exit
+    ;;
+  _refresh-action) aur_notify_action; exit ;;
+esac
+
+# Each row retains its package source, including after a mode switch.
+pkg_rows() {
+  local mode=$1
+  case "$mode" in
+    repo) pacman -Sl | awk '!seen[$2]++ {print $2 "\t" $1}' ;;
+    aur) { aur_names || true; } | awk '/^[[:alnum:]@._+][[:alnum:]@._+-]*$/ {print $0 "\t" "aur"}' ;;
+    all) { pkg_rows repo || return; pkg_rows aur || printf 'AUR index unavailable.\n' >&2; } | awk -F '\t' '!seen[$1]++' ;;
+    *) return 2 ;;
+  esac
+}
+
+case "${1:-}" in
+  _rows) pkg_rows "${2:-repo}" | LC_ALL=C sort -k1,1; exit ;;
+  _preview-row)
+    if [[ "$3" == aur ]]; then
+      pkg_preview aur "$2" "$4"
+    elif [[ "$4" == info && "$2" =~ ^[[:alnum:]@._+][[:alnum:]@._+-]*$ && "$3" =~ ^[[:alnum:]_.-]+$ ]]; then
+      pacman --color=always -Si "$3/$2"
+    else
+      printf 'PKGBUILD preview is available for AUR packages.\n'
+    fi
+    exit
+    ;;
+esac
+
+# Re-exec in floating terminal if launched without a TTY (e.g. rofi/i3)
+if [[ ! -t 0 && ! -p /dev/stdin && ! -t 1 && ! "${1:-}" =~ ^(help|-h|--help)$ ]]; then
+  if command -v footclient >/dev/null 2>&1; then
+    exec footclient --app-id=pkg-float "$0" "$@"
+  elif command -v foot >/dev/null 2>&1; then
+    exec foot --app-id=pkg-float "$0" "$@"
+  fi
+fi
+
+# Ensure required commands exist
+for cmd in fzf pacman paru timeout curl gzip flock; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "Error: Required command '$cmd' is not installed." >&2
+    exit 1
+  fi
+done
+
+# Dynamic system theme integration (Schema 1 / Base46)
+if [[ -f "$HOME/.local/state/theme/colors.sh" ]]; then
+  # shellcheck source=/dev/null
+  source "$HOME/.local/state/theme/colors.sh"
+  FZF_THEME_COLOR="bg+:${THEME_SEL:-#3b4252},bg:${THEME_BG:-#2e3440},spinner:${THEME_ACCENT:-#81a1c1},hl:${THEME_ACCENT:-#88c0d0},fg:${THEME_FG:-#d8dee9},header:${THEME_ACCENT:-#81a1c1},info:${THEME_YELLOW:-#ebcb8b},pointer:${THEME_GREEN:-#a3be8c},marker:${THEME_GREEN:-#a3be8c},fg+:${THEME_FG:-#eceff4},prompt:${THEME_ACCENT:-#81a1c1},hl+:${THEME_CYAN:-#8fbcbb},border:${THEME_MUTED:-#4c566a}"
+  COLOR_REPO="pointer:${THEME_GREEN:-#a3be8c},marker:${THEME_GREEN:-#a3be8c},prompt:${THEME_ACCENT:-#88c0d0}"
+  COLOR_AUR="pointer:${THEME_GREEN:-#a3be8c},marker:${THEME_GREEN:-#a3be8c},prompt:${THEME_PURPLE:-#b48ead}"
+  COLOR_ALL="pointer:${THEME_GREEN:-#a3be8c},marker:${THEME_GREEN:-#a3be8c},prompt:${THEME_CYAN:-#8fbcbb}"
+  COLOR_REMOVE="pointer:${THEME_RED:-#bf616a},marker:${THEME_RED:-#bf616a},prompt:${THEME_RED:-#bf616a}"
+  COLOR_CLEAN="pointer:${THEME_RED:-#bf616a},marker:${THEME_RED:-#bf616a},prompt:${THEME_YELLOW:-#ebcb8b}"
+  COLOR_BROWSE="pointer:${THEME_ACCENT:-#81a1c1},marker:${THEME_ACCENT:-#81a1c1},prompt:${THEME_CYAN:-#88c0d0}"
+  COLOR_SEARCH="pointer:${THEME_ACCENT:-#88c0d0},prompt:${THEME_ACCENT:-#88c0d0}"
+else
+  FZF_THEME_COLOR='bg+:#3b4252,bg:#2e3440,spinner:#81a1c1,hl:#88c0d0,fg:#d8dee9,header:#81a1c1,info:#ebcb8b,pointer:#a3be8c,marker:#a3be8c,fg+:#eceff4,prompt:#81a1c1,hl+:#8fbcbb,border:#4c566a'
+  COLOR_REPO='pointer:#a3be8c,marker:#a3be8c,prompt:#88c0d0'
+  COLOR_AUR='pointer:#a3be8c,marker:#a3be8c,prompt:#b48ead'
+  COLOR_ALL='pointer:#a3be8c,marker:#a3be8c,prompt:#8fbcbb'
+  COLOR_REMOVE='pointer:#bf616a,marker:#bf616a,prompt:#bf616a'
+  COLOR_CLEAN='pointer:#bf616a,marker:#bf616a,prompt:#ebcb8b'
+  COLOR_BROWSE='pointer:#81a1c1,marker:#81a1c1,prompt:#88c0d0'
+  COLOR_SEARCH='pointer:#88c0d0,prompt:#88c0d0'
+fi
+
+COMMON_FZF_ARGS=(
+  --no-track
+  --tiebreak=chunk,length
+  --bind 'change:first'
+  --ansi
+  --layout=reverse
+  --height=100%
+  --border=rounded
+  --color="$FZF_THEME_COLOR"
+)
+
+# ------------------------------------------------------------------------------
+# Handlers
+# ------------------------------------------------------------------------------
+
+install_picker() (
+  local mode=$1
+  shift
+  local query="$*" selected rc name origin
+  local -a q_arg=() pkgs=()
+  [[ -n "$query" ]] && q_arg=(-q "$query")
+  export PKG_SELF PKG_PREVIEW_DIR
+  PKG_SELF=$(realpath -- "$0")
+  PKG_PREVIEW_DIR=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/pkg-preview.XXXXXX")
+  trap 'rm -rf -- "$PKG_PREVIEW_DIR"' EXIT
+  local list="$PKG_PREVIEW_DIR/list" header
+  local -a refresh_args=()
+  # No AUR cache on a first run: leave an empty AUR picker usable while
+  # the async fetch populates it. Repository and all modes work immediately.
+  if ! aur_index_fresh; then
+    header=$(aur_header 'Refreshing AUR index...')
+    export FZF_API_KEY
+    FZF_API_KEY=$(head -c 24 /dev/urandom | base64)
+    refresh_args=(--listen="$PKG_PREVIEW_DIR/refresh.sock"
+      --bind 'f12:transform("$PKG_SELF" _refresh-action)')
+    aur_picker_refresh "$PKG_PREVIEW_DIR" </dev/null >/dev/null 2>&1 &
+  else
+    header=$(aur_header)
+  fi
+  if ! pkg_rows "$mode" | LC_ALL=C sort -k1,1 >"$list"; then
+    [[ "$mode" == aur ]] || return 1
+    : >"$list"
+  fi
+  # Keep a missing-index AUR picker open, but never accept an empty row.
+  if selected=$(fzf <"$list" \
+    "${q_arg[@]}" --multi --delimiter="$(printf '\t')" --nth=1 --id-nth=1,2 --no-exit-0 \
+    --with-shell='bash -c' --prompt="Install ($mode)> " --header="$header" \
+    --preview='"$PKG_SELF" _preview-row {1} {2} info' \
+    --preview-window="right,60%,wrap,<100(down,60%)" \
+    --preview-label="[Alt-p] Toggle | [Alt-j/k] Scroll | [Alt-d/u] Page" \
+    --preview-label-pos=bottom \
+    --bind 'alt-p:toggle-preview' \
+    --bind 'alt-d:preview-half-page-down,alt-u:preview-half-page-up' \
+    --bind 'alt-k:preview-up,alt-j:preview-down' \
+    --bind 'alt-b:change-preview("$PKG_SELF" _preview-row {1} {2} build)' \
+    --bind 'alt-B:change-preview("$PKG_SELF" _preview-row {1} {2} info)' \
+    --bind 'alt-r:deselect-all+reload-sync("$PKG_SELF" _rows repo)+change-prompt[Install (repo)> ]' \
+    --bind 'alt-a:deselect-all+reload-sync("$PKG_SELF" _rows aur)+change-prompt[Install (aur)> ]' \
+    --bind 'alt-l:deselect-all+reload-sync("$PKG_SELF" _rows all)+change-prompt[Install (all)> ]' \
+    "${COMMON_FZF_ARGS[@]}" "${refresh_args[@]}"); then
+    :
+  else
+    rc=$?
+    case "$rc" in 1|130) return 0 ;; *) return "$rc" ;; esac
+  fi
+  [[ -n "$selected" ]] || return 0
+  while IFS="$(printf '\t')" read -r name origin; do
+    [[ "$name" =~ ^[[:alnum:]@._+][[:alnum:]@._+-]*$ &&
+       "$origin" =~ ^[[:alnum:]_.-]+$ ]] || return 2
+    pkgs+=("$origin/$name")
+  done <<< "$selected"
+  (( ${#pkgs[@]} )) || return 0
+  printf '\nSelected packages to install:\n'
+  printf '  %s\n' "${pkgs[@]}"
+  paru -S --review "${pkgs[@]}"
+)
+
+install_repo() { install_picker repo "$@"; }
+install_aur()  { install_picker aur "$@"; }
+install_all()  { install_picker all "$@"; }
+
+remove_pkgs() {
+  local force_cascade=0
+  local args=()
+  for arg in "$@"; do
+    case "$arg" in
+      -c|--cascade) force_cascade=1 ;;
+      *) args+=("$arg") ;;
+    esac
+  done
+
+  local query="${args[*]}"
+  local q_arg=()
+  [[ -n "$query" ]] && q_arg=(-q "$query")
+
+  local selected rc
+  if selected=$(pacman -Qqe | fzf \
+    "${q_arg[@]}" \
+    --multi \
+    --prompt="🗑️  Remove> " \
+    --header="[Tab] Select | [Enter] Smart Remove (-Rns/-Rcns) | [Alt-a] All installed | [Alt-e] Explicit only" \
+    --preview="pacman --color=always -Qi {} 2>/dev/null || paru -Qi {} 2>/dev/null" \
+    --preview-window="right,60%,wrap,<100(down,60%)" \
+    --preview-label="[Alt-r] Dependents tree | [Alt-f] Files | [Alt-i] Info | [Alt-p] Toggle preview" \
+    --preview-label-pos="bottom" \
+    --border=rounded \
+    --bind 'alt-p:toggle-preview' \
+    --bind 'alt-d:preview-half-page-down,alt-u:preview-half-page-up' \
+    --bind 'alt-k:preview-up,alt-j:preview-down' \
+    --bind 'alt-r:change-preview(pactree -r {} 2>/dev/null || pacman -Qi {} 2>/dev/null)' \
+    --bind 'alt-f:change-preview(pacman -Ql {} | head -n 300)' \
+    --bind 'alt-i:change-preview(pacman --color=always -Qi {} 2>/dev/null || paru -Qi {} 2>/dev/null)' \
+    --bind 'alt-a:reload(pacman -Qq)+change-prompt(🗑️  Remove (All Installed)> )+change-header([Tab] Select | [Enter] Smart Remove | [Alt-e] Explicit only | [Alt-p] Preview)' \
+    --bind 'alt-e:reload(pacman -Qqe)+change-prompt(🗑️  Remove> )+change-header([Tab] Select | [Enter] Smart Remove | [Alt-a] Show all | [Alt-p] Preview)' \
+    --color="$COLOR_REMOVE" \
+    "${COMMON_FZF_ARGS[@]}"
+  ); then
+    :
+  else
+    rc=$?
+    case "$rc" in 1|130) return 0 ;; *) return "$rc" ;; esac
+  fi
+
+  [[ -z "$selected" ]] && return 0
+
+  local -a pkgs
+  mapfile -t pkgs <<< "$selected"
+  local p
+  for p in "${pkgs[@]}"; do
+    [[ "$p" =~ ^[[:alnum:]@._+][[:alnum:]@._+-]*$ ]] || return 2
+  done
+  echo -e "\e[31m\nSelected packages to remove:\e[0m"
+  for p in "${pkgs[@]}"; do
+    echo "  • $p"
+  done
+  echo
+
+  if [[ $force_cascade -eq 1 ]]; then
+    paru -Rcns "${pkgs[@]}"
+    return $?
+  fi
+
+  # Preflight only; never retry a failed real transaction as a cascade.
+  local all_cascade dependents ans
+  if ! all_cascade=$(pacman -Rc "${pkgs[@]}" -p --print-format %n | LC_ALL=C sort -u); then
+    printf 'Could not calculate removal dependencies; no packages removed.\n' >&2
+    return 1
+  fi
+  dependents=$(comm -23 <(printf '%s\n' "$all_cascade" | LC_ALL=C sort -u) <(printf '%s\n' "${pkgs[@]}" | LC_ALL=C sort -u))
+  if [[ -n "$dependents" ]]; then
+    printf 'Other installed packages depend on this selection:\n%s\n' "$dependents"
+    read -r -p 'Cascade-remove these dependents as well? [y/N] ' ans || return 1
+    case "${ans,,}" in
+      y|yes) paru -Rcns "${pkgs[@]}" ;;
+      *) printf 'Removal cancelled.\n'; return 0 ;;
+    esac
+  else
+    paru -Rns "${pkgs[@]}"
+  fi
+}
+
+clean_orphans() {
+  local orphans
+  if ! orphans=$(pacman -Qtdq 2>&1); then
+    if [[ -n "$orphans" ]]; then
+      printf '%s\n' "$orphans" >&2
+      return 1
+    fi
+  fi
+  if [[ -z "$orphans" ]]; then
+    echo -e "\e[32m✓ No orphaned packages found. System is clean!\e[0m"
+    return 0
+  fi
+
+  local selected rc
+  if selected=$(printf '%s\n' "$orphans" | fzf \
+    --multi \
+    --prompt="🧹 Clean Orphans> " \
+    --header="[Tab] Multi-select | [Enter] Remove selected | [Alt-p] Toggle preview" \
+    --preview="pacman --color=always -Qi {} 2>/dev/null" \
+    --preview-window="right,60%,wrap,<100(down,60%)" \
+    --preview-label="[Alt-j/k] Scroll preview | [Tab] Select" \
+    --preview-label-pos="bottom" \
+    --color="$COLOR_CLEAN" \
+    "${COMMON_FZF_ARGS[@]}"
+  ); then
+    :
+  else
+    rc=$?
+    case "$rc" in 1|130) return 0 ;; *) return "$rc" ;; esac
+  fi
+
+  [[ -z "$selected" ]] && return 0
+
+  local -a pkgs
+  mapfile -t pkgs <<< "$selected"
+  local p
+  for p in "${pkgs[@]}"; do
+    [[ "$p" =~ ^[[:alnum:]@._+][[:alnum:]@._+-]*$ ]] || return 2
+    grep -Fxq -- "$p" <<< "$orphans" || return 2
+  done
+  echo -e "\e[31m\nRemoving orphaned packages:\e[0m"
+  for p in "${pkgs[@]}"; do
+    echo "  • $p"
+  done
+  echo
+  paru -Rns "${pkgs[@]}"
+}
+
+browse_pkgs() {
+  local query="$*"
+  local q_arg=()
+  [[ -n "$query" ]] && q_arg=(-q "$query")
+
+  pacman -Qq | fzf \
+    "${q_arg[@]}" \
+    --prompt="🔍 Browse Installed> " \
+    --header="[Alt-f] View Files | [Alt-i] View Info | [Alt-d/u] Page Scroll" \
+    --preview="pacman --color=always -Qi {} 2>/dev/null" \
+    --preview-window="right,60%,wrap,<100(down,60%)" \
+    --preview-label="[Alt-f] Files | [Alt-i] Info | [Alt-p] Toggle" \
+    --preview-label-pos="bottom" \
+    --bind 'alt-f:change-preview(pacman -Ql {} | head -n 300)' \
+    --bind 'alt-i:change-preview(pacman --color=always -Qi {})' \
+    --bind 'alt-p:toggle-preview' \
+    --bind 'alt-d:preview-half-page-down,alt-u:preview-half-page-up' \
+    --bind 'alt-k:preview-up,alt-j:preview-down' \
+    --color="$COLOR_BROWSE" \
+    "${COMMON_FZF_ARGS[@]}" || true
+}
+
+update_system() {
+  echo -e "\e[36m\nUpdating system packages with paru...\e[0m\n"
+  paru -Syu
+}
+
+show_menu() {
+  local options=(
+    "📦  Install (Official Repos)    Search & install from Arch / CachyOS repos"
+    "🚀  Install (AUR)               Search & install from Arch User Repository"
+    "🌐  Install (All)               Search & install from both Repos and AUR"
+    "🗑️   Remove / Uninstall          Select & uninstall installed packages"
+    "🧹  Clean Orphans               Remove orphaned dependencies (pacman -Qtdq)"
+    "🔍  Browse Installed            Inspect installed packages, info & files"
+    "🔄  Update System               Full system & AUR upgrade (paru -Syu)"
+  )
+  local choice
+  choice=$(printf '%s\n' "${options[@]}" | fzf \
+    --prompt="󰣇 Package Manager> " \
+    --header="Select an action [Enter to confirm, Esc to exit]" \
+    --height=40% \
+    --color="$COLOR_SEARCH" \
+    "${COMMON_FZF_ARGS[@]}"
+  ) || true
+
+  [[ -z "$choice" ]] && exit 0
+
+  case "$choice" in
+    *"Install (Official"*)   install_repo ;;
+    *"Install (AUR)"*)       install_aur ;;
+    *"Install (All)"*)       install_all ;;
+    *"Remove"*)              remove_pkgs ;;
+    *"Clean Orphans"*)       clean_orphans ;;
+    *"Browse Installed"*)    browse_pkgs ;;
+    *"Update System"*)       update_system ;;
+  esac
+}
+
+show_help() {
+  cat <<'HELP_TEXT'
+pkg - Interactive Arch Linux & AUR Package Manager (fzf + paru)
+Inspired by Omarchy's fzf package management tools.
+
+Usage:
+  pkg                      Open interactive selection menu
+  pkg install, i [query]   Search & install packages (Official repos, Alt-a for AUR)
+  pkg aur, -a [query]      Search & install AUR packages (Alt-b for PKGBUILD)
+  pkg all [query]          Search & install from both Repos and AUR
+  pkg remove, rm, r [q]    Search & uninstall packages (paru -Rns)
+  pkg clean, orphans, c    Find & remove orphaned packages
+  pkg list, ls, info [q]   Browse installed packages (Alt-f for files)
+  pkg update, up, u        Update system packages (paru -Syu)
+  pkg refresh              Force-refresh AUR names; auto-refresh after 24 hours
+  pkg help, -h             Show this help message
+
+Keybindings inside FZF:
+  Tab / Shift-Tab          Multi-select packages
+  Enter                    Confirm selection & proceed with install/remove
+  Alt-p                    Toggle preview window
+  Alt-j / Alt-k            Scroll preview window down / up
+  Alt-d / Alt-u            Half-page down / up in preview
+  Alt-a                    Switch to AUR mode (in install) / Show all (in remove)
+  Alt-r                    Switch to Repo mode (in install)
+  Alt-l                    Switch to All packages (Repo + AUR)
+  Alt-e                    Show explicitly installed only (in remove)
+  Alt-b / Alt-B            View PKGBUILD / View package info (AUR)
+  Alt-f / Alt-i            View owned files / View package info (Installed)
+HELP_TEXT
+}
+
+# ------------------------------------------------------------------------------
+# Dispatch
+# ------------------------------------------------------------------------------
+
+cmd_name="$(basename "$0")"
+
+# Support direct symlink calls like pkg-install, pkg-remove, etc.
+case "$cmd_name" in
+  pkg-install|pacfzf)
+    install_repo "$@"
+    exit 0
+    ;;
+  pkg-remove|pkg-uninstall|parufzf)
+    remove_pkgs "$@"
+    exit 0
+    ;;
+  pkg-aur)
+    install_aur "$@"
+    exit 0
+    ;;
+  pkg-clean)
+    clean_orphans "$@"
+    exit 0
+    ;;
+esac
+
+case "${1:-}" in
+  install|i|in)
+    shift
+    install_repo "$@"
+    ;;
+  aur|-a|auri)
+    shift
+    install_aur "$@"
+    ;;
+  all)
+    shift
+    install_all "$@"
+    ;;
+  remove|rm|r|uninstall)
+    shift
+    remove_pkgs "$@"
+    ;;
+  clean|orphans|orphan|c)
+    shift
+    clean_orphans "$@"
+    ;;
+  list|ls|info|l)
+    shift
+    browse_pkgs "$@"
+    ;;
+  update|up|u|upgrade)
+    shift
+    update_system "$@"
+    ;;
+  help|-h|--help)
+    show_help
+    ;;
+  "")
+    show_menu
+    ;;
+  *)
+    # If unknown argument given, treat as a search query to install
+    install_repo "$@"
+    ;;
+esac

@@ -1,0 +1,6 @@
+/** Shared general menu layout. */
+@import "~/.config/rofi/menu-common.rasi"
+configuration { show-icons: true; sort: false; }
+entry { placeholder: "Choose action..."; }
+listview { lines: 5; scrollbar: false; }
+element { children: [ element-icon, element-text ]; }

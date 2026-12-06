@@ -20,3 +20,7 @@ key.txt
 # Python bytecode caches
 **/__pycache__/
 **/*.py[cod]
+
+# Local save backups and incomplete theme-import scratch files (never publish)
+/saved_games/
+/.nes.json[0-9]*

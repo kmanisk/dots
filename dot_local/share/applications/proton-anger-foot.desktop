@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Anger Foot
+Comment=Launch Anger Foot via nonsteam-run
+Exec=nonsteam-run --lsfg 2x "/mnt/Games/NonSteamGames/Anger Foot/Anger Foot.exe"
+Icon=input-gaming
+Terminal=false
+Type=Application
+Categories=Game;

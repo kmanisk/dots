@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# ASUS MUX switcher: queue firmware with asusctl, verify, and reboot only in menu.
+# Never use the obsolete supergfxctl MUX setter; it targets removed sysfs paths.
+set -euo pipefail
+
+usage() {
+    echo "Usage: gpu-switch [menu | status | plan MODE | dgpu | hybrid | igpu] [--yes]"
+    echo "  menu: J/K/Tab to choose; Enter queues GPU firmware and reboots"
+    echo "  dgpu: RTX drives display | hybrid: Intel display + RTX enabled"
+    echo "  igpu: Intel display + RTX disabled (Eco)"
+}
+
+fw() {
+    local f="/sys/class/firmware-attributes/asus-armoury/attributes/$1/current_value"
+    if [[ -r "$f" ]]; then cat "$f"; else printf '?\n'; fi
+}
+
+display_gpu() {
+    local s name card vendor
+    for s in /sys/class/drm/card*-eDP-*/status; do
+        [[ -r "$s" ]] || continue
+        [[ $(<"$s") == connected ]] || continue
+        name="${s%/status}"; name="${name##*/}"; card="${name%%-*}"
+        vendor="/sys/class/drm/$card/device/vendor"
+        case "$(cat "$vendor" 2>/dev/null || :)" in
+            0x8086) echo "Intel iGPU ($name)"; return ;;
+            0x10de) echo "NVIDIA dGPU ($name)"; return ;;
+        esac
+    done
+    echo "unknown"
+}
+
+actual_mode() {
+    case "$(fw gpu_mux_mode):$(fw dgpu_disable)" in
+        0:0) echo dgpu ;;
+        1:0) echo hybrid ;;
+        1:1) echo igpu ;;
+        *) echo inconsistent ;;
+    esac
+}
+
+# asusd v6.5 queues ASUS MUX firmware attributes for application during
+# shutdown. A successful CLI exit is not proof that the BIOS MUX changed.
+queued_value() {
+    local raw
+    raw="$(busctl --system get-property xyz.ljones.Asusd \
+        "/xyz/ljones/asus_armoury/$1" xyz.ljones.AsusArmoury QueuedGpuValue)" || return 1
+    [[ "$raw" =~ ^i[[:space:]](-1|0|1)$ ]] || return 1
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+# Never reboot if the handler that applies the queued values cannot run.
+require_shutdown_handler() {
+    if ! systemctl is-active --quiet asusd.service || \
+       ! systemctl is-active --quiet asus-shutdown.service; then
+        echo "REFUSED: asusd / asus-shutdown service is not active." >&2
+        return 1
+    fi
+    local timeout
+    timeout="$(systemctl show asus-shutdown.service -p TimeoutStopUSec --value)" || return 1
+    case "$timeout" in
+        45s|60s|1min*|2min*|3min*) ;;
+        *) echo "REFUSED: asus-shutdown stop timeout '$timeout' is too short/unknown (need >=45s)." >&2; return 1 ;;
+    esac
+    for a in gpu_mux_mode dgpu_disable; do
+        [[ "$(fw "$a")" =~ ^[01]$ ]] || {
+            echo "REFUSED: cannot read ASUS firmware attribute $a." >&2
+            return 1
+        }
+        queued_value "$a" >/dev/null || {
+            echo "REFUSED: cannot read asusd queued attribute $a." >&2
+            return 1
+        }
+    done
+}
+
+# Avoid no-op GPU writes: ASUS firmware can return EIO when setting an
+# attribute to its existing value, aborting the shutdown queue.
+stage_attribute() {
+    local attr="$1" desired="$2" current pending
+    current="$(fw "$attr")"
+    pending="$(queued_value "$attr")" || return 1
+    if [[ "$current" == "$desired" ]]; then
+        if [[ "$pending" != -1 ]]; then
+            echo "REFUSED: $attr is already $desired but has queued value $pending; clear the pending transition first." >&2
+            return 1
+        fi
+        printf '%s already %s; skipping redundant firmware write.\n' "$attr" "$desired"
+        return 0
+    fi
+    if [[ "$pending" != -1 && "$pending" != "$desired" ]]; then
+        echo "REFUSED: conflicting pending $attr=$pending; inspect queued ASUS settings before proceeding." >&2
+        return 1
+    fi
+    if [[ "$pending" != "$desired" ]]; then
+        asusctl armoury set "$attr" "$desired"
+    fi
+    pending="$(queued_value "$attr")" || return 1
+    if [[ "$pending" != "$desired" ]]; then
+        echo "REFUSED: $attr=$desired was not queued (got $pending)." >&2
+        return 1
+    fi
+    printf 'Confirmed asusd queued %s=%s (hardware still %s until shutdown).\n' "$attr" "$desired" "$current"
+}
+
+# A persistent one-shot receipt warns if a reboot occurs but the firmware
+# still boots into the wrong mode. No background service or boot hook needed.
+receipt_path() {
+    printf '%s/gpu-switch/last-request\n' "${XDG_STATE_HOME:-$HOME/.local/state}"
+}
+record_request() {
+    local destination folder temp
+    destination="$(receipt_path)"
+    folder="${destination%/*}"
+    mkdir -p -- "$folder"
+    temp="$(mktemp "$folder/.pending.XXXXXXXX")" || return 1
+    chmod 0600 "$temp"
+    printf '%s %s\n' "$(< /proc/sys/kernel/random/boot_id)" "$requested" > "$temp"
+    mv -f -- "$temp" "$destination"
+}
+
+status() {
+    local reported vf
+    reported="$(supergfxctl -g 2>/dev/null || echo unavailable)"
+    vf="$(cat /sys/bus/pci/devices/0000:00:02.0/sriov_numvfs 2>/dev/null || echo '?')"
+    printf 'Hardware: %s | Display: %s\n' "$(actual_mode)" "$(display_gpu)"
+    printf 'MUX: %s | dGPU disabled: %s | supergfxctl: %s\n' "$(fw gpu_mux_mode)" "$(fw dgpu_disable)" "$reported"
+    printf 'Intel SR-IOV VFs: %s (PF 00:02.0 remains host GPU)\n' "$vf"
+    local pending_mux pending_disable saved receipt old_boot old_requested
+    pending_mux="$(queued_value gpu_mux_mode 2>/dev/null || echo unknown)"
+    pending_disable="$(queued_value dgpu_disable 2>/dev/null || echo unknown)"
+    if [[ "$pending_mux" != -1 || "$pending_disable" != -1 ]]; then
+        printf 'ASUS shutdown queue: MUX=%s, dGPU-disabled=%s (deferred).\n' "$pending_mux" "$pending_disable"
+    fi
+    saved="$(awk -F '"' '/"mode"[[:space:]]*:/ {print $4; exit}' /etc/supergfxd.conf 2>/dev/null || :)"
+    if [[ -n "$saved" && "$saved" != "$reported" ]]; then
+        printf 'WARNING: supergfxd saved mode %s differs from live mode %s.\n' "$saved" "$reported"
+    fi
+    receipt="$(receipt_path)"
+    if [[ -r "$receipt" ]]; then
+        read -r old_boot old_requested < "$receipt" || :
+        if [[ -n "${old_boot:-}" && "$old_boot" != "$(< /proc/sys/kernel/random/boot_id)" ]]; then
+            if [[ "$(actual_mode)" == "$old_requested" ]]; then
+                printf 'Last requested GPU mode %s: verified after reboot.\n' "$old_requested"
+            else
+                printf 'FAILED GPU SWITCH: last requested %s, booted into %s. Check asus-shutdown logs.\n' "$old_requested" "$(actual_mode)"
+            fi
+        fi
+    fi
+    case "$(actual_mode):$reported" in
+        dgpu:AsusMuxDgpu|hybrid:Hybrid|igpu:Integrated) ;;
+        *) echo "Note: firmware and supergfxctl disagree; trust the connected display." ;;
+    esac
+}
+
+vm_in_use() {
+    local p name driver n
+    for p in /proc/[0-9]*/comm; do
+        [[ -r "$p" ]] || continue
+        read -r name < "$p" || continue
+        case "$name" in qemu-system*|qemu-kvm*) echo "QEMU process running"; return 0 ;; esac
+    done
+    n="$(cat /sys/bus/pci/devices/0000:00:02.0/sriov_numvfs 2>/dev/null || echo 0)"
+    if [[ "$n" != 0 ]]; then echo "Intel SR-IOV VF(s) present ($n)"; return 0; fi
+    for p in /sys/bus/pci/devices/*/driver; do
+        [[ -L "$p" ]] || continue
+        driver="$(readlink "$p")"
+        if [[ "${driver##*/}" == vfio-pci ]]; then
+            echo "VFIO-bound device: ${p%/driver}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+menu_mode() {
+    # Menu runs inside command substitution, so stdout is a pipe by design.
+    if [[ ! -t 0 ]]; then
+        echo "Interactive menu requires a terminal." >&2
+        return 2
+    fi
+    local picked
+    picked="$(printf '%s\n' \
+        'dgpu    NVIDIA RTX 5050 direct display (gaming)' \
+        'hybrid  Intel display + NVIDIA enabled (offload/VFIO)' \
+        'igpu    Intel only; NVIDIA disabled (battery/Eco)' \
+        | fzf --no-sort --cycle --layout=reverse --height=12 \
+              --border --no-info --no-mouse \
+              --prompt=' GPU > ' --pointer='>' \
+              --header='J/K/Tab: move  |  Enter: apply + reboot  |  Esc: cancel' \
+              --bind='j:down,k:up,tab:down,btab:up')" || return 1
+    printf '%s\n' "${picked%% *}"
+}
+
+command="${1:-menu}"
+reboot_after=0
+case "$command" in
+    help|-h|--help) usage; exit 0 ;;
+    status|current) status; exit 0 ;;
+    menu) requested="$(menu_mode)" || exit 0; dry=0; reboot_after=1 ;;
+    plan) requested="${2:-}"; dry=1 ;;
+    dgpu|igpu|hybrid) requested="$command"; dry=0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+case "$requested" in
+    dgpu) target=AsusMuxDgpu; mux=0; disabled=0 ;;
+    igpu|eco) target=Integrated; mux=1; disabled=1 ;;
+    hybrid) target=Hybrid; mux=1; disabled=0 ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+status
+printf 'Target: %s (MUX=%s, dGPU disabled=%s). Requires reboot.\n' "$target" "$mux" "$disabled"
+if [[ "$dry" == 1 ]]; then exit 0; fi
+printf 'Warning: switching may terminate your graphical login. Save work before confirming.\n'
+
+if busy="$(vm_in_use)"; then
+    printf 'REFUSED: %s. Shut down the VM and safely release VFIO first.\n' "$busy" >&2
+    exit 3
+fi
+if [[ "$(actual_mode)" == "$requested" ]] && \
+   [[ "$(queued_value gpu_mux_mode 2>/dev/null || :)" == -1 ]] && \
+   [[ "$(queued_value dgpu_disable 2>/dev/null || :)" == -1 ]]; then
+    echo "Already in the requested hardware mode; nothing to do or reboot."
+    exit 0
+fi
+if [[ "$reboot_after" != 1 && "${2:-}" != --yes ]]; then
+    if [[ ! -t 0 ]]; then echo 'Refused non-interactive change (use --yes explicitly).' >&2; exit 2; fi
+    read -r -p "Stage $target? [y/N] " choice
+    [[ "$choice" == [yY] ]] || { echo Cancelled; exit 0; }
+fi
+
+require_shutdown_handler || exit 4
+# Queue only changed attributes. Do not invoke old supergfxctl -m: its
+# built-in firmware path is obsolete on this kernel; mode config alone is
+# not evidence of a successful MUX switch.
+if [[ "$disabled" == 1 ]]; then
+    stage_attribute gpu_mux_mode 1 || exit 4
+    stage_attribute dgpu_disable 1 || exit 4
+else
+    stage_attribute dgpu_disable 0 || exit 4
+    stage_attribute gpu_mux_mode "$mux" || exit 4
+fi
+echo "ASUS attributes queued for $requested. Hardware mode remains $(actual_mode) until the shutdown handler applies them."
+if [[ "$reboot_after" == 1 ]]; then
+    if busy="$(vm_in_use)"; then
+        printf 'REFUSED REBOOT: %s became active. Firmware was queued.\n' "$busy" >&2
+        exit 3
+    fi
+    require_shutdown_handler || exit 4
+    record_request || {
+        echo 'REFUSED REBOOT: could not record a verifiable GPU mode request.' >&2
+        exit 1
+    }
+    echo 'ASUS shutdown queue verified; requesting reboot. After boot, run gpu-switch status to check actual MUX.'
+    systemctl reboot
+else
+    echo 'Use a normal reboot after saving work; then verify actual mode with gpu-switch status.'
+fi

@@ -67,66 +67,8 @@ def contrast_ratio(h1, h2):
 
 
 def ensure_contrast(color, background, min_ratio=3.0):
-    """Raise contrast by changing lightness only; preserve the authored hue."""
-    color = clean_hex(color)
-    background = clean_hex(background)
-    if contrast_ratio(color, background) >= min_ratio:
-        return color
-
-    h, l, s = hex_to_hls(color)
-    bg_lum = relative_luminance(background)
-    direction = 1.0 if bg_lum < 0.35 else -1.0
-    best = color
-    for step in range(1, 51):
-        candidate_l = max(0.0, min(1.0, l + direction * step * 0.02))
-        candidate = hls_to_hex(h, candidate_l, s)
-        best = candidate
-        if contrast_ratio(candidate, background) >= min_ratio:
-            return candidate
-    return best
-
-
-def sanitize_surface_palette(b16, accent, is_dark=True):
-    """
-    Guards UI background, surface, and selection tokens against polarity inversion.
-    Ensures dark themes never have bright white/light surfaces, and light themes
-    never have pitch black/dark surfaces.
-    """
-    clean_b16 = dict(b16)
-    bg = clean_hex(clean_b16.get("BASE00", "#181818" if is_dark else "#fafafa"))
-    accent = clean_hex(accent)
-
-    # Sanitize BASE01 (elevated / darker background)
-    b01 = clean_hex(clean_b16.get("BASE01", bg))
-    l_01 = relative_luminance(b01)
-    if is_dark:
-        if l_01 > 0.22 or contrast_ratio(b01, bg) > 2.8:
-            clean_b16["BASE01"] = blend_colors(bg, accent, 0.07)
-    else:
-        if l_01 < 0.40:
-            clean_b16["BASE01"] = blend_colors(bg, "#000000", 0.04)
-
-    # Sanitize BASE02 (selection background)
-    b02 = clean_hex(clean_b16.get("BASE02", bg))
-    l_02 = relative_luminance(b02)
-    if is_dark:
-        if l_02 > 0.22 or contrast_ratio(b02, bg) > 3.0:
-            clean_b16["BASE02"] = blend_colors(bg, accent, 0.14)
-    else:
-        if l_02 < 0.40:
-            clean_b16["BASE02"] = blend_colors(bg, "#000000", 0.10)
-
-    # Sanitize BASE03 (muted / borders)
-    b03 = clean_hex(clean_b16.get("BASE03", bg))
-    l_03 = relative_luminance(b03)
-    if is_dark:
-        if l_03 > 0.35:
-            clean_b16["BASE03"] = blend_colors(bg, accent, 0.25)
-    else:
-        if l_03 < 0.30:
-            clean_b16["BASE03"] = blend_colors(bg, "#000000", 0.20)
-
-    return clean_b16
+    """Compatibility helper: authored colors are never contrast-adjusted."""
+    return clean_hex(color)
 
 
 def synthesize_derived(palette, theme_type="dark"):
@@ -149,19 +91,6 @@ def synthesize_derived(palette, theme_type="dark"):
     fg = clean_hex(b16.get("BASE05", "#d8d8d8" if is_dark else "#333333"))
     light_fg = clean_hex(b16.get("BASE06", "#e8e8e8" if is_dark else "#222222"))
     bright_fg = clean_hex(b16.get("BASE07", "#f8f8f8" if is_dark else "#111111"))
-
-    # Polarity check on selection and surfaces
-    l_sel = relative_luminance(selection)
-    if is_dark:
-        if l_sel > 0.22 or contrast_ratio(selection, bg) > 3.0:
-            selection = blend_colors(bg, accent, 0.14)
-        if relative_luminance(darker_bg) > 0.22:
-            darker_bg = blend_colors(bg, accent, 0.07)
-    else:
-        if l_sel < 0.40:
-            selection = blend_colors(bg, "#000000", 0.10)
-        if relative_luminance(darker_bg) < 0.40:
-            darker_bg = blend_colors(bg, "#000000", 0.04)
 
     # Derived distinct surfaces for Base30:
     if is_dark:
@@ -229,7 +158,7 @@ def synthesize_derived(palette, theme_type="dark"):
     # Synthesize first-class semantic tokens
     # Borders are structural affordances, so they need visible separation from
     # the window background while retaining the theme's own accent hue.
-    border = ensure_contrast(accent, bg, min_ratio=3.0)
+    border = accent
     semantic = {
         "background": bg,
         "surface": darker_bg,
@@ -321,11 +250,31 @@ def normalize_theme(raw, default_name=None, default_provider="custom"):
         b16_in = raw.get("base_16", {})
         accent = raw.get("accent")
 
+    if canonical_input and isinstance(authored.get("base_16"), dict):
+        b16_in = authored["base_16"]
     b16 = {}
     for k, v in b16_in.items():
         k_upper = k.upper()
         if k_upper in BASE16_KEYS:
             b16[k_upper] = clean_hex(str(v))
+
+    if canonical_input and not authored.get("base_16") and (raw.get("source") or {}).get("provider") == "omarchy":
+        sem = authored.get("semantic") or {}
+        named = authored.get("base_30") or {}
+        # Older importer records kept these values before schema normalization.
+        for slot, keys in {
+            "BASE00": ("background",), "BASE01": ("darker_background","darker_bg","dark_background","dark_bg"),
+            "BASE02": ("selection","selection_background"), "BASE03": ("muted","readable_muted"),
+            "BASE04": ("dark_foreground","dark_fg"), "BASE05": ("foreground",),
+            "BASE06": ("light_foreground","light_fg"), "BASE07": ("bright_foreground","bright_fg"),
+        }.items():
+            value = next((sem[k] for k in keys if k in sem and HEX_RE.fullmatch(str(sem[k]))), None)
+            if value is not None:
+                b16[slot] = clean_hex(value)
+        for slot, key in zip(("BASE08","BASE09","BASE0A","BASE0B","BASE0C","BASE0D","BASE0E","BASE0F"),
+                             ("red","orange","yellow","green","cyan","blue","purple","pink")):
+            if HEX_RE.fullmatch(str(named.get(key))):
+                b16[slot] = clean_hex(named[key])
 
     # Determine dark vs light polarity early from theme_type or bg luminance
     bg_candidate = clean_hex(str(b16_in.get("BASE00") or b16_in.get("base00") or "#181818"))
@@ -379,30 +328,9 @@ def normalize_theme(raw, default_name=None, default_provider="custom"):
         accent = raw_b30.get("blue") or raw_b30.get("nord_blue") or b16.get("BASE0D", b16.get("BASE0A", "#58a6ff"))
     accent = clean_hex(accent)
 
-    # If the author provided authentic named colors in base_30, harmonize Base16 syntax slots
-    if raw_b30:
-        if raw_b30.get("red"): b16["BASE08"] = clean_hex(raw_b30["red"])
-        if raw_b30.get("orange"): b16["BASE09"] = clean_hex(raw_b30["orange"])
-        if raw_b30.get("yellow"): b16["BASE0A"] = clean_hex(raw_b30["yellow"])
-        if raw_b30.get("green"): b16["BASE0B"] = clean_hex(raw_b30["green"])
-        if raw_b30.get("cyan"): b16["BASE0C"] = clean_hex(raw_b30["cyan"])
-        elif raw_b30.get("teal"): b16["BASE0C"] = clean_hex(raw_b30["teal"])
-        if raw_b30.get("blue"): b16["BASE0D"] = clean_hex(raw_b30["blue"])
-        if raw_b30.get("purple"): b16["BASE0E"] = clean_hex(raw_b30["purple"])
-        if raw_b30.get("pink"): b16["BASE0F"] = clean_hex(raw_b30["pink"])
-        elif raw_b30.get("baby_pink"): b16["BASE0F"] = clean_hex(raw_b30["baby_pink"])
-        if raw_b30.get("white"): b16["BASE07"] = clean_hex(raw_b30["white"])
-
-    # Preserve the author's syntax hues exactly. Structural surface slots are
-    # polarity-guarded, then readability is improved by changing lightness only.
-    # No generic replacement hues are injected into the palette.
-    b16 = sanitize_surface_palette(b16, accent, is_dark=is_dark)
-    b16["BASE04"] = ensure_contrast(b16["BASE04"], b16["BASE00"], min_ratio=3.0)
-    b16["BASE05"] = ensure_contrast(b16["BASE05"], b16["BASE00"], min_ratio=4.5)
-    b16["BASE06"] = ensure_contrast(b16["BASE06"], b16["BASE00"], min_ratio=4.5)
-    b16["BASE07"] = ensure_contrast(b16["BASE07"], b16["BASE00"], min_ratio=4.5)
-    for syntax_key in ("BASE08", "BASE09", "BASE0A", "BASE0B", "BASE0C", "BASE0D", "BASE0E", "BASE0F"):
-        b16[syntax_key] = ensure_contrast(b16[syntax_key], b16["BASE00"], min_ratio=3.0)
+    # Base16 and named UI roles are independent authored values.
+    # Do not overwrite one with the other or enforce contrast.
+    original_b16 = dict(b16)
 
     palette = {
         "accent": accent,
@@ -420,35 +348,14 @@ def normalize_theme(raw, default_name=None, default_provider="custom"):
         for k, v in semantic_input.items():
             if HEX_RE.match(str(v)):
                 val = clean_hex(str(v))
-                if k in ("surface", "surface_alt", "selection"):
-                    l_val = relative_luminance(val)
-                    if is_dark and l_val > 0.25:
-                        continue
-                    if not is_dark and l_val < 0.35:
-                        continue
                 derived["semantic"][k] = val
-
-    # Structural borders must remain discoverable even when an upstream theme
-    # publishes a border color that is too close to its background.
-    derived["semantic"]["border"] = ensure_contrast(
-        derived["semantic"].get("border", accent),
-        b16["BASE00"],
-        min_ratio=3.0,
-    )
 
     # Raw source Base30 values and explicitly preserved authored Base30 values
     # may override the synthesized view; generated compatibility aliases may not.
     if raw_b30:
-        surface_keys = {"black2", "one_bg", "one_bg2", "one_bg3", "line", "lightbg", "pmenu_bg", "statusline_bg", "darker_black"}
         for k, v in raw_b30.items():
             if HEX_RE.match(str(v)):
                 val = clean_hex(str(v))
-                if k in surface_keys:
-                    l_val = relative_luminance(val)
-                    if is_dark and l_val > 0.25:
-                        continue  # Skip inverted surface override
-                    elif not is_dark and l_val < 0.35:
-                        continue  # Skip inverted surface override
                 derived["base_30"][k] = val
 
     # 3. Resolve provenance / source
@@ -503,6 +410,7 @@ def normalize_theme(raw, default_name=None, default_provider="custom"):
         "accent": accent,
         "source": source_meta,
         "authored": {
+            "base_16": original_b16,
             **({"semantic": dict(semantic_input)} if isinstance(semantic_input, dict) and semantic_input else {}),
             **({"base_30": dict(raw_b30)} if raw_b30 else {}),
         },

@@ -1,0 +1,151 @@
+virtual_modifiers:
+  - CapsLock
+
+modmap:
+  - name: Global Modmap
+    remap:
+      CapsLock:
+        held: CapsLock
+        alone: Esc
+        alone_timeout_millis: 200
+      RightAlt: RightMeta
+
+keymap:
+  # Caps+Tab starts Windows if stopped, otherwise toggles the desktop.
+  - name: Windows start and focus shortcut
+    exact_match: true
+    remap:
+      CapsLock-Tab:
+        launch: ["/bin/sh", "-c", "exec \"$HOME/.local/bin/win-focus-toggle\""]
+
+  # --- Universal Hardware Controls (Volume, Brightness, Vibrance in Games & Desktop) ---
+  - name: Universal Hardware Controls
+    exact_match: true
+    remap:
+      # Brightness (CapsLock + [ for up, ' for down)
+      CapsLock-LEFTBRACE:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/change-brightness", "+5%"]
+      CapsLock-APOSTROPHE:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/change-brightness", "5%-"]
+      # Volume (CapsLock + ] for up, \ for down)
+      CapsLock-RIGHTBRACE:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/volume-notify", "up"]
+      CapsLock-BACKSLASH:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/volume-notify", "down"]
+      # NVIDIA Vibrance (CapsLock + x for up, z for down)
+      CapsLock-x:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/nvibrant-ctl", "up"]
+      CapsLock-z:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/nvibrant-ctl", "down"]
+      # Fullscreen Screenshot (clipboard only; never archive)
+      CapsLock-Space:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/screenshot-fullscreen", "--clipboard-only"]
+      # Fullscreen Screenshot (Save to device in ~/Pictures/Screenshots + clipboard)
+      CapsLock-Enter:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/screenshot-fullscreen"]
+      # Toggle screenshot buffer mode. When enabled, normal fullscreen screenshots are also queued.
+      CapsLock-Shift-Space:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/screenshot-buffer", "toggle"]
+      # Toggle GPU Screen Recorder overlay, including in games.
+      CapsLock-8:
+        launch: ["/bin/sh", "-c", "exec \"$HOME/.local/bin/gsr-overlay-toggle\""]
+      # Toggle recording on the running recorder (never start a second instance).
+      CapsLock-9:
+        launch: ["/usr/bin/gsr-ui-cli", "toggle-record"]
+      # Emergency kill game
+      CapsLock-r:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/killgame"]
+      CapsLock-Shift-r:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/killgame"]
+
+  # Exact desktop actions and scroll chords take priority over the navigation layer.
+  - name: Desktop launch actions
+    exact_match: true
+    application:
+      not: ["cs2", "gamescope", "eldenring.exe", "GTAIV.exe", "^steam_app_.*"]
+    remap:
+      CapsLock-w:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/rofi-pkill"]
+      CapsLock-Alt_L-j: [{release: Alt_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Alt_L}]
+      CapsLock-Alt_R-j: [{release: Alt_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Alt_R}]
+      CapsLock-Alt_L-k: [{release: Alt_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Alt_L}]
+      CapsLock-Alt_R-k: [{release: Alt_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Alt_R}]
+      CapsLock-Ctrl_L-j: [{release: Ctrl_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_L}]
+      CapsLock-Ctrl_R-j: [{release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}]
+      CapsLock-Ctrl_L-k: [{release: Ctrl_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_L}]
+      CapsLock-Ctrl_R-k: [{release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}]
+      CapsLock-s:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/screenshot-region", "--save"]
+      CapsLock-e:
+        launch: ["/bin/sh", "-c", "STEAM_DGPU=1 ~/.local/bin/steam-workspace"]
+      CapsLock-c:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/clipboard-menu"]
+      CapsLock-v:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/clipboard-view"]
+      CapsLock-q: Super-q
+      CapsLock-BackSpace: Super-BackSpace
+
+
+  # --- CapsLock layer ---
+  - name: CapsLock layer
+    application:
+      not: ["cs2", "gamescope", "eldenring.exe", "GTAIV.exe", "^steam_app_.*"]
+    remap:
+      # Navigation
+      CapsLock-h: Left
+      CapsLock-j: Down
+      CapsLock-k: Up
+      CapsLock-l: Right
+      CapsLock-o: C-Left
+      CapsLock-p: C-Right
+      # Actions
+      CapsLock-n: Enter
+      CapsLock-SEMICOLON: [End, Enter]
+      CapsLock-i: [C-a, BackSpace]
+      CapsLock-g: [C-a, C-c, Right]
+      CapsLock-y: C-z
+      CapsLock-SLASH: C-A-q
+      CapsLock-m: BackSpace
+      CapsLock-u: C-BackSpace
+      CapsLock-d: Delete
+      CapsLock-f: C-f
+      # Copy / Paste (AHK migration: , = SelectAll+Copy, . = Smart Paste)
+      CapsLock-COMMA: [C-a, C-c]
+      CapsLock-DOT: C-v
+      # F-key row
+      CapsLock-1: F1
+      CapsLock-2: F2
+      CapsLock-3: F3
+      CapsLock-4: F4
+      CapsLock-5: F5
+      CapsLock-6: F6
+      CapsLock-7: F7
+      CapsLock-0: F10
+      CapsLock-MINUS: F11
+      CapsLock-EQUAL: F12
+      # Passthrough
+      CapsLock-a: a
+      CapsLock-b: b
+      CapsLock-t: t
+
+  # --- Mouse scroll (Alt+Ctrl layer, vim-style: j=down, k=up) ---
+  # Temporarily release exact physical modifiers; xscroll uses the focused client
+  # and the existing xremap output queue. Restore the same modifiers after a bounded window.
+  - name: Scroll emulation
+    exact_match: true
+    remap:
+      Alt_L-Ctrl_L-j: [{release: Alt_L}, {release: Ctrl_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_L}, {press: Alt_L}]
+      Alt_L-Ctrl_R-j: [{release: Alt_L}, {release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}, {press: Alt_L}]
+      Alt_R-Ctrl_L-j: [{release: Alt_R}, {release: Ctrl_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_L}, {press: Alt_R}]
+      Alt_R-Ctrl_R-j: [{release: Alt_R}, {release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "down", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}, {press: Alt_R}]
+      Alt_L-Ctrl_L-k: [{release: Alt_L}, {release: Ctrl_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_L}, {press: Alt_L}]
+      Alt_L-Ctrl_R-k: [{release: Alt_L}, {release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}, {press: Alt_L}]
+      Alt_R-Ctrl_L-k: [{release: Alt_R}, {release: Ctrl_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_L}, {press: Alt_R}]
+      Alt_R-Ctrl_R-k: [{release: Alt_R}, {release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}, {press: Alt_R}]
+
+  # --- Misc ---
+  - name: Misc
+    exact_match: true
+    remap:
+      Alt-BackSpace: A-Left
+      PageUp: Home

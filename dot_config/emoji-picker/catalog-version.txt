@@ -1,0 +1,5 @@
+Unicode emoji-test 18.0; 3963 fully-qualified sequences + 9 components.
+CLDR release-49 English annotations and annotationsDerived; 3972 sequences matched.
+Sources: https://unicode.org/Public/emoji/latest/emoji-test.txt
+https://github.com/unicode-org/cldr/tree/release-49/common
+Data licensed under Unicode License V3; see LICENSE.txt.

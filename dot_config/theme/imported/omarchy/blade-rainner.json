@@ -19,7 +19,10 @@
       "backgrounds/2-balcony-garden.webp",
       "backgrounds/3-kaizora-apartment.webp",
       "backgrounds/4-weary-runner.webp",
-      "backgrounds/5-the-pyramid.webp"
+      "backgrounds/5-the-pyramid.webp",
+      "backgrounds/6-wet-alley.webp",
+      "backgrounds/7-spinner-sprawl.webp",
+      "backgrounds/8-mesa-station.webp"
     ]
   },
   "authored": {
@@ -248,10 +251,9 @@
     "author": "yumhum",
     "branch": "master",
     "commit": "cd2a527586e068664be0d4d8adb5b539bb66d847",
-    "imported_at": "2026-11-01T01:59:18.473562",
+    "imported_at": "2026-11-02T23:27:50.593479",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/yumhum/omarchy-blade-rainner-theme"
   },
   "type": "dark"

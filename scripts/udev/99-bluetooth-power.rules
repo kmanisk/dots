@@ -1,0 +1,7 @@
+# Realtek RTL8852 Bluetooth USB radio power and wakeup rules
+# Prevents USB runtime autosuspend so BLE background scanning remains active for keyboard auto-reconnect
+ACTION=="add|change", SUBSYSTEM=="usb", ATTR{idVendor}=="0489", ATTR{idProduct}=="e122", ATTR{power/control}="on", ATTR{power/wakeup}="enabled"
+
+# btusb can enable autosuspend during interface probe, after the USB add event.
+# Reassert device-level runtime power policy after the matching driver binds.
+ACTION=="bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", DRIVER=="btusb", ATTRS{idVendor}=="0489", ATTRS{idProduct}=="e122", TEST=="../power/control", ATTR{../power/control}="on"

@@ -1,0 +1,6 @@
+id=waydroid_gphotos_pixel
+name=Waydroid Google Photos Pixel Compat
+version=v1.0.0
+versionCode=100
+author=Waydroid Local
+description=Waydroid-native x86_64/x86 Zygisk compatibility module for official Google Photos Pixel XL backup spoofing without MagiskHide unmount timeouts or APK replacement.

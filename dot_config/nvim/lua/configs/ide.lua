@@ -6,6 +6,20 @@ local M = {}
 local api = vim.api
 local fn = vim.fn
 
+-- Compatibility commands and explicit development actions; no task is started
+-- during editor initialization.
+for name, action in pairs({
+    RunCode = "file", RunFile = "file", RunProject = "project",
+    DevBuild = "build", DevTest = "test",
+}) do
+    api.nvim_create_user_command(name, function() require("configs.dev").run(action) end, {})
+end
+for name, method in pairs({
+    RunClose = "close", DevStop = "stop", DevInfo = "info", DevRerun = "rerun",
+}) do
+    api.nvim_create_user_command(name, function() require("configs.dev")[method]() end, {})
+end
+
 -- ---------------------------------------------------------------------------
 -- Diagnostics
 -- ---------------------------------------------------------------------------
@@ -168,12 +182,19 @@ do
             return prev_buffer(...)
         end
 
-        tabufline.close_buffer = function(...)
+        tabufline.close_buffer = function(bufnr, ...)
             if fn.getcmdwintype() ~= "" then
                 vim.cmd("quit")
                 return
             end
-            return close_buffer(...)
+            local target = bufnr or api.nvim_get_current_buf()
+            -- The start page is the terminal state for closing editor buffers.
+            -- Its own q action (or leader-Q) still quits the editor.
+            if api.nvim_buf_is_valid(target) and (vim.bo[target].filetype == "nvdash" or vim.bo[target].filetype == "alpha") then
+                return
+            end
+            has_tab_buffers()
+            return close_buffer(bufnr, ...)
         end
     end
 end
@@ -346,9 +367,9 @@ end
 function M.live_server()
     local root = project_root()
     if fn.executable("live-server") == 1 then
-        open_terminal("live-server --port=5500 --wait=150 " .. fn.fnameescape(root))
+        open_terminal("live-server --port=5500 --wait=150 " .. fn.shellescape(root))
     elseif fn.executable("python3") == 1 then
-        open_terminal("python3 -m http.server 5500 --directory " .. fn.fnameescape(root))
+        open_terminal("python3 -m http.server 5500 --directory " .. fn.shellescape(root))
     else
         vim.notify("Neither live-server nor python3 is available", vim.log.levels.ERROR)
     end
@@ -361,49 +382,19 @@ function M.npm_dev()
         return
     end
     local root = fn.fnamemodify(package, ":p:h")
-    vim.cmd("cd " .. fn.fnameescape(root))
-    open_terminal("npm run dev")
+    open_terminal("cd " .. fn.shellescape(root) .. " && npm run dev")
 end
 
 function M.run_file()
-    if vim.bo.modified then
-        pcall(vim.cmd, "silent! write")
-    end
-    if fn.exists(":RunFile") == 2 then
-        vim.cmd("RunFile")
-    else
-        vim.notify("code_runner is not available", vim.log.levels.ERROR)
-    end
-
-    -- Move focus to the terminal window and enter insert mode immediately
-    vim.defer_fn(function()
-        for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-            local buf = api.nvim_win_get_buf(win)
-            if vim.bo[buf].buftype == "terminal" then
-                api.nvim_set_current_win(win)
-                vim.cmd("startinsert")
-                break
-            end
-        end
-    end, 50)
+    require("configs.dev").run("file")
 end
 
 function M.run_project()
-    if fn.exists(":RunProject") == 2 then
-        vim.cmd("RunProject")
-    else
-        vim.notify("code_runner is not available", vim.log.levels.ERROR)
-    end
+    require("configs.dev").run("project")
 end
 
 function M.run_close()
-    if fn.exists(":RunClose") == 2 then
-        pcall(vim.cmd, "RunClose")
-    end
-    local ok, toggleterm = pcall(require, "toggleterm")
-    if ok then
-        pcall(vim.cmd, "ToggleTermToggleAll")
-    end
+    require("configs.dev").close()
 end
 
 function M.view_image(target_path)
@@ -447,6 +438,9 @@ end
 local tasks = {
     { label = "Run current file", run = M.run_file },
     { label = "Run project", run = M.run_project },
+    { label = "Build project / compile check", run = function() require("configs.dev").run("build") end },
+    { label = "Run tests", run = function() require("configs.dev").run("test") end },
+    { label = "Inspect detected tools", run = function() require("configs.dev").info() end },
     { label = "Live server", run = M.live_server },
     { label = "npm run dev", run = M.npm_dev },
     { label = "Open roadmap", run = M.open_roadmap },
@@ -470,11 +464,7 @@ function M.task_menu()
 end
 
 function M.rerun()
-    if type(last_task) == "function" then
-        last_task()
-    else
-        M.run_file()
-    end
+    require("configs.dev").rerun()
 end
 
 -- ---------------------------------------------------------------------------
@@ -482,6 +472,10 @@ end
 -- ---------------------------------------------------------------------------
 function M.setup_terminal_buffer(bufnr)
     if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+        return
+    end
+
+    if api.nvim_get_current_buf() ~= bufnr then
         return
     end
 
@@ -496,15 +490,20 @@ function M.setup_terminal_buffer(bufnr)
 
     -- Distinct border colour for floating terminals so they never look like an
     -- ordinary float. Cleared again once the terminal stops being displayed.
-    local term_win = vim.fn.bufwinid(bufnr)
-    if term_win ~= -1 then
+    local term_win = api.nvim_get_current_win()
+    if vim.w[term_win].ide_terminal_tint ~= bufnr then
+        local previous = vim.wo[term_win].winhighlight
+        vim.w[term_win].ide_terminal_tint = bufnr
         vim.wo[term_win].winhighlight = "FloatBorder:SlTermBorder"
         vim.api.nvim_create_autocmd("BufWinLeave", {
             buffer = bufnr,
             once = true,
             callback = function()
-                if vim.api.nvim_win_is_valid(term_win) then
-                    vim.wo[term_win].winhighlight = ""
+                if api.nvim_win_is_valid(term_win) and vim.w[term_win].ide_terminal_tint == bufnr then
+                    if vim.wo[term_win].winhighlight == "FloatBorder:SlTermBorder" then
+                        vim.wo[term_win].winhighlight = previous
+                    end
+                    vim.w[term_win].ide_terminal_tint = nil
                 end
             end,
             desc = "Clear the terminal border tint",
@@ -513,6 +512,10 @@ function M.setup_terminal_buffer(bufnr)
 
     -- Always enter insert mode
     vim.cmd("startinsert")
+    if vim.b[bufnr].ide_terminal_maps then
+        return
+    end
+    vim.b[bufnr].ide_terminal_maps = true
 
     -- 1. Direct window navigation in terminal mode without normal mode
     vim.keymap.set("t", "<C-h>", [[<C-\><C-n><C-w>h]], { buffer = bufnr, silent = true, desc = "Focus window left" })
@@ -544,11 +547,20 @@ function M.setup_terminal_buffer(bufnr)
         send_chan("\x17")
     end, { buffer = bufnr, silent = true, desc = "Delete word backward in terminal" })
 
+    vim.keymap.set("t", "<C-BS>", function()
+        send_chan("\x17")
+    end, { buffer = bufnr, silent = true, desc = "Delete word backward in terminal" })
+
     vim.keymap.set("t", "<C-u>", function()
         send_chan("\x15")
     end, { buffer = bufnr, silent = true, desc = "Mass delete line in terminal" })
 
     vim.keymap.set("n", "<C-w>", function()
+        vim.cmd("startinsert")
+        send_chan("\x17")
+    end, { buffer = bufnr, silent = true, desc = "Delete word backward in terminal" })
+
+    vim.keymap.set("n", "<C-BS>", function()
         vim.cmd("startinsert")
         send_chan("\x17")
     end, { buffer = bufnr, silent = true, desc = "Delete word backward in terminal" })
@@ -598,7 +610,13 @@ function M.setup_terminal_buffer(bufnr)
     vim.keymap.set({ "n", "x", "o" }, "I", send_and_insert(""), { buffer = bufnr, silent = true, nowait = true, desc = "Start insert" })
     vim.keymap.set({ "n", "x", "o" }, "A", send_and_insert(""), { buffer = bufnr, silent = true, nowait = true, desc = "Start insert" })
     vim.keymap.set({ "n", "x", "o" }, "<CR>", send_and_insert("\r"), { buffer = bufnr, silent = true, nowait = true, desc = "Insert Enter" })
-    vim.keymap.set({ "n", "x", "o" }, "<Space>", send_and_insert(" "), { buffer = bufnr, silent = true, nowait = true, desc = "Insert space" })
+    -- A nowait Space mapping steals the leader prefix in terminal-normal
+    -- mode. Retain Space-to-type, but let a deliberate Space q close the split.
+    vim.keymap.set("n", "<Space>", send_and_insert(" "), { buffer = bufnr, silent = true, desc = "Insert space" })
+    vim.keymap.set({ "x", "o" }, "<Space>", send_and_insert(" "), { buffer = bufnr, silent = true, nowait = true, desc = "Insert space" })
+    vim.keymap.set("n", "<leader>q", function()
+        require("nvchad.tabufline").close_buffer(bufnr)
+    end, { buffer = bufnr, silent = true, nowait = true, desc = "Close terminal buffer" })
 
     -- Map remaining printable characters to immediately enter insert mode
     local chars = "bcdefghjklmnoprtuvwxyBCDEFGHJKLMNOPRTUVWXY0123456789!@#$%^&*()_+-=[]{}|':\"./<>?`~"
@@ -700,7 +718,8 @@ local function should_autosave(buf)
     local readonly = api.nvim_get_option_value("readonly", { buf = buf })
     local modified = api.nvim_get_option_value("modified", { buf = buf })
     local name = api.nvim_buf_get_name(buf)
-    if buftype ~= "" or readonly or not modified or name == "" then
+    if buftype ~= "" or readonly or not modified or name == "" or not api.nvim_buf_is_loaded(buf)
+        or not vim.bo[buf].modifiable or name:match("^%a[%w+.-]*://") or name:find("/.git/", 1, true) then
         return false
     end
     if autosave_skip[filetype] then
@@ -733,15 +752,26 @@ local function schedule_autosave(buf)
         autosave_timers[buf] = timer
     end
     timer:stop()
+    local tick = api.nvim_buf_get_changedtick(buf)
     timer:start(1200, 0, vim.schedule_wrap(function()
+        if autosave_timers[buf] ~= timer or timer:is_closing() then
+            return
+        end
+        if not api.nvim_buf_is_valid(buf) or api.nvim_buf_get_changedtick(buf) ~= tick then
+            return
+        end
+        stop_autosave(buf)
         if not should_autosave(buf) then
             return
         end
         api.nvim_buf_call(buf, function()
             local old_disable = vim.b[buf].disable_autoformat
             vim.b[buf].disable_autoformat = true
-            pcall(vim.cmd, "silent! write")
+            local ok, err = pcall(vim.cmd, "silent update")
             vim.b[buf].disable_autoformat = old_disable
+            if not ok then
+                vim.notify("Autosave failed: " .. tostring(err), vim.log.levels.WARN)
+            end
         end)
     end))
 end
@@ -751,13 +781,19 @@ api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "InsertLeave" }, {
     callback = function(args)
         schedule_autosave(args.buf)
     end,
-    desc = "Autosave after 500 ms of inactivity",
+    desc = "Autosave after 1200 ms of inactivity",
 })
 
 api.nvim_create_autocmd({ "BufDelete", "BufWipeout", "VimLeavePre" }, {
     group = api.nvim_create_augroup("IdeAutosaveCleanup", { clear = true }),
     callback = function(args)
-        stop_autosave(args.buf)
+        if args.event == "VimLeavePre" then
+            for buf in pairs(autosave_timers) do
+                stop_autosave(buf)
+            end
+        else
+            stop_autosave(args.buf)
+        end
     end,
 })
 
@@ -774,8 +810,11 @@ local function is_empty_unnamed_buf(bufnr)
     if vim.bo[bufnr].buftype ~= "" or vim.bo[bufnr].filetype ~= "" then
         return false
     end
-    local lines = api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    return #lines <= 1 and (lines[1] == nil or lines[1]:match("^%s*$") ~= nil)
+    if vim.bo[bufnr].modified or api.nvim_buf_line_count(bufnr) > 1 then
+        return false
+    end
+    local line = api.nvim_buf_get_lines(bufnr, 0, 1, false)[1]
+    return line == nil or line:match("^%s*$") ~= nil
 end
 
 function M.cleanup_empty_unnamed_bufs()

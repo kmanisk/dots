@@ -1,3 +1,3 @@
-function proton-add-game --description "Add a non-Steam Windows game to Proton, generate runner, and register in Alt+G menu"
-    $HOME/.local/bin/proton-add-game $argv
+function proton-add-game --description "Register a non-Steam Windows game using the shared Proton wrapper in Alt+G"
+    command proton-add-game $argv
 end

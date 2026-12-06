@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# aria2-daemon: Controls local user aria2 RPC server for browser integration
+set -euo pipefail
+
+start() {
+    systemctl --user start aria2.service
+    systemctl --user is-active --quiet aria2.service
+    echo "aria2.service started on 127.0.0.1:6800 (Downloads -> /mnt/Games/Downloads)"
+}
+
+stop() {
+    systemctl --user stop aria2.service
+    if systemctl --user is-active --quiet aria2.service; then
+        printf '%s\n' 'aria2.service still active after stop' >&2
+        return 1
+    fi
+    echo "aria2.service stopped."
+}
+
+status() {
+    systemctl --user status aria2.service --no-pager
+}
+
+restart() {
+    systemctl --user restart aria2.service
+    systemctl --user is-active --quiet aria2.service
+    echo "aria2.service restarted."
+}
+
+case "${1:-status}" in
+    start)   start ;;
+    stop)    stop ;;
+    restart) restart ;;
+    status)  status ;;
+    *)
+        echo "Usage: aria2-daemon {start|stop|restart|status}"
+        exit 1
+        ;;
+esac

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=OBS Studio
+Comment=OBS Studio with native Wayland scaling
+Exec=env QT_QPA_PLATFORM=wayland QT_QPA_PLATFORMTHEME=qt6ct QT_SCALE_FACTOR=1.0 obs
+Icon=com.obsproject.Studio
+Terminal=false
+Type=Application
+Categories=AudioVideo;Recorder;
+StartupWMClass=obs

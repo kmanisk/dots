@@ -72,7 +72,7 @@
     "BASE0C": "#5cc8c4",
     "BASE0D": "#6aa9dc",
     "BASE0E": "#a59ad8",
-    "BASE0F": "#6b5a4c"
+    "BASE0F": "#776454"
   },
   "base_30": {
     "baby_pink": "#a59ad8",
@@ -218,7 +218,7 @@
       "BASE0C": "#5cc8c4",
       "BASE0D": "#6aa9dc",
       "BASE0E": "#a59ad8",
-      "BASE0F": "#6b5a4c"
+      "BASE0F": "#776454"
     }
   },
   "schema": 1,
@@ -247,10 +247,9 @@
     "author": "dmcarrington",
     "branch": "master",
     "commit": "c8b15346c378f7560c866f9eaf80c5340682ca18",
-    "imported_at": "2026-11-01T01:58:47.905053",
+    "imported_at": "2026-11-02T23:22:23.629296",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/dmcarrington/omarchy-alberta-theme"
   },
   "type": "dark"

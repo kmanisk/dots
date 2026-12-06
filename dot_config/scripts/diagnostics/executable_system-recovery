@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Read-only checks and explicit encrypted dotfiles backup. No scheduled tasks.
+set -euo pipefail
+umask 077
+usage() {
+    printf '%s\n' 'Usage: system-recovery check' '       system-recovery backup DIRECTORY [AGE_RECIPIENT]' '       system-recovery verify ARCHIVE [AGE_IDENTITY_FILE]' 'Encrypted backup of complete chezmoi source, including uncommitted changes. Not a full home/system backup.'
+}
+case "${1:-check}" in
+    --help|-h) usage ;;
+    check)
+        printf '%s\n' '=== Storage ==='
+        df -h / "$HOME"
+        printf '\n=== Snapper configurations ===\n'
+        snapper list-configs || :
+        printf '\n=== Chezmoi working tree ===\n'
+        source_dir=$(chezmoi source-path)
+        git -C "$source_dir" status --short | awk '{n++} END{print n+0,"uncommitted paths"}'
+        printf '\n=== System checks ===\n'
+        rc=0
+        sway-check || rc=1
+        system-residency-audit || rc=1
+        printf '\nRecovery: encrypted off-device copy of chezmoi plus separate backups of personal data and age recovery identity. Local Snapper snapshots are not off-device backups.\n'
+        exit "$rc" ;;
+    backup)
+        [[ $# -ge 2 && $# -le 3 ]] || { usage >&2; exit 2; }
+        destination=$(realpath -- "$2")
+        [[ -d "$destination" && -w "$destination" ]] || { echo "Choose an existing writable backup directory." >&2; exit 1; }
+        source_dir=$(realpath -- "$(chezmoi source-path)")
+        case "$destination/" in "$source_dir/"*) echo "Destination cannot be inside the source." >&2; exit 1;; esac
+        target="$destination/dots-$(date +%Y%m%d-%H%M%S).tar.age"
+        [[ ! -e "$target" ]] || { echo "Backup already exists." >&2; exit 1; }
+        tmp=$(mktemp "$destination/.dots-backup-XXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        if [[ $# == 3 ]]; then
+            tar -C "$(dirname "$source_dir")" -cf - "$(basename "$source_dir")" | age -r "$3" > "$tmp"
+        else
+            tar -C "$(dirname "$source_dir")" -cf - "$(basename "$source_dir")" | age -p > "$tmp"
+        fi
+        mv --no-clobber -- "$tmp" "$target"
+        [[ ! -e "$tmp" ]] || { echo "Backup destination already exists." >&2; exit 1; }
+        printf 'Encrypted backup: %s\n' "$target"
+        sha256sum -- "$target"
+        printf '%s\n' 'Verify with system-recovery verify ARCHIVE [AGE_IDENTITY_FILE]. Copy separately to off-device storage.'
+        ;;
+    verify)
+        [[ $# -ge 2 && $# -le 3 && -f "$2" ]] || { usage >&2; exit 2; }
+        if [[ $# == 3 ]]; then
+            age -d -i "$3" -- "$2" | tar -tf - >/dev/null
+        else
+            age -d -- "$2" | tar -tf - >/dev/null
+        fi
+        printf 'Archive decrypted and tar listing verified.\n'
+        ;;
+    *) usage >&2; exit 2 ;;
+esac

@@ -31,7 +31,7 @@ function clip --description "Copy stdin, text, or file contents to the Wayland c
         return $status
     end
 
-    if tty -s
+    if isatty stdin
         echo "usage: <command> | clip" >&2
         echo "       clip <text> ..." >&2
         echo "       clip <file> [file ...]" >&2

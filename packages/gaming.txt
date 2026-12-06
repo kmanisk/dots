@@ -8,3 +8,5 @@ gamemode
 mangohud
 vulkan-tools
 goverlay
+# Official Discord desktop client (on demand).
+discord

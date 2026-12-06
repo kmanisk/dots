@@ -9,6 +9,10 @@ include={{ .chezmoi.homeDir }}/.config/fuzzel/scale.conf
 prompt="❯ "
 icon-theme=Papirus-Dark
 icons-enabled=yes
+# Search human-readable names, not desktop IDs such as waydroid.<package>.desktop.
+fields=name,generic
+match-mode=exact
+sort-result=yes
 terminal=footclient
 width=36
 lines=10

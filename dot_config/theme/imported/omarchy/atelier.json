@@ -235,10 +235,9 @@
     "author": "atif-1402",
     "branch": "main",
     "commit": "4f68facf7a763aa5ab7fe02867e6b30536428908",
-    "imported_at": "2026-11-01T01:58:56.532317",
+    "imported_at": "2026-11-02T23:24:05.404174",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/atif-1402/omarchy-atelier-theme"
   },
   "type": "dark"

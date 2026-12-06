@@ -8,8 +8,8 @@ This directory documents the visual boot stack configurations (GRUB menu themes,
 
 | Boot Stack | Status | GRUB Theme | Plymouth Theme | Doc Link |
 | :--- | :--- | :--- | :--- | :--- |
-| **Dark Souls III** | **Active** | `grubsouls` (GrubSouls III menu) | `ds3` (FOT-Matisse-Pro font) | [`dark-souls-boot.md`](./dark-souls-boot.md) |
-| **Minecraft** | **Preserved Baseline** | `minegrub-world-selection` | `mc` (Minecraft.otf pixel UI) | [`minecraft.md`](./minecraft.md) |
+| **Dark Souls III** | **Active** | `grubsouls` (GrubSouls III menu) | `ds3` (FOT-Matisse-Pro font) | [`docs/bootloader/themes/dark-souls-boot.md`](themes/dark-souls-boot.md) |
+| **Minecraft** | **Preserved Baseline** | `minegrub-world-selection` | `mc` (Minecraft.otf pixel UI) | [`docs/bootloader/themes/minecraft.md`](themes/minecraft.md) |
 
 ---
 

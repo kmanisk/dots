@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# screen-undim: Restore saved brightness on user activity resume
+# ==============================================================================
+set -euo pipefail
+
+export PATH="$HOME/.gemini/antigravity-cli/bin:$HOME/.local/bin:/usr/bin:$PATH"
+
+[[ ! -f "${XDG_RUNTIME_DIR:-/run/user/$UID}/screen-black.state" ]] || exit 0
+
+STATE_FILE="${XDG_RUNTIME_DIR:-/run/user/$UID}/screen-dim.saved"
+LOG_FILE="$HOME/.local/state/screen-dim.log"
+
+# Wake the panel even when the brightness recovery record cannot be restored.
+if [ -n "${SWAYSOCK:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    swaymsg -r "output * power on" | jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' >/dev/null
+fi
+
+# Restore hardware brightness if saved state exists
+if [ -f "$STATE_FILE" ]; then
+    read -r DEVICE RAW EXTRA < "$STATE_FILE"
+    if [[ "$DEVICE" =~ ^[0-9]+$ && -z "$RAW" && "$DEVICE" -le 100 ]]; then
+        # Compatibility with the older percentage-only recovery marker.
+        brightnessctl -c backlight set "${DEVICE}%" >/dev/null 2>&1 || exit 1
+    elif [[ "$DEVICE" =~ ^[[:alnum:]_.:-]+$ && "$RAW" =~ ^[0-9]+$ && -z "$EXTRA" ]]; then
+        brightnessctl -c backlight -d "$DEVICE" set "$RAW" >/dev/null 2>&1 || exit 1
+    else
+        echo 'screen-undim: invalid recovery marker; preserved for inspection' >&2
+        exit 1
+    fi
+    rm -f -- "$STATE_FILE"
+    mkdir -p -- "$(dirname "$LOG_FILE")"
+    printf '[%s] [UNDIM] User activity detected. Brightness restored.\n' \
+        "$(date '+%Y-%m-%d %H:%M:%S')" >> "$LOG_FILE"
+fi
+

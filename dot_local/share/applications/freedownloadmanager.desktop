@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Free Download Manager
+Comment=FDM is a powerful modern download accelerator and organizer
+Keywords=download;manager;free;fdm;
+Exec=env QT_SCALE_FACTOR=1.75 /usr/bin/fdm
+Terminal=false
+Type=Application
+Icon=freedownloadmanager
+Categories=Network;FileTransfer;P2P;Qt;
+StartupNotify=true
+StartupWMClass=fdm

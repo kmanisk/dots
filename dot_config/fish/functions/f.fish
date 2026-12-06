@@ -1,17 +1,9 @@
-function f --description "Fuzzy find: cd to dir or open file in nvim"
-    set -l target (
-        fd --hidden --exclude .git 2>/dev/null | command fzf \
-            --layout reverse \
-            --border \
-            --preview-window 'right,50%' \
-            --preview 'if test -d {}; eza --tree --level=2 --icons {}; else; bat --color=always --style=numbers --line-range=:200 {}; end'
-    )
-
-    test -z "$target"; and return
-
-    if test -d "$target"
-        cd "$target"
-    else if test -f "$target"
-        nvim "$target"
+function f --description 'Bounded fuzzy search: enter a directory or open a file'
+    set -l target (__fish_picker_paths both | command fzf --read0 --print0 --no-multi --layout reverse --border --with-shell '/bin/sh -c' --preview 'if [ -d {} ]; then timeout 0.5s ls -1AU --color=never -- {} | head -n 80; else timeout 0.5s head -c 65536 -- {} | timeout 0.8s bat --color=always --style=numbers --line-range=:120 --file-name {} -; fi' | string split0)
+    test (count $target) -eq 1; or return
+    if test -d "$target[1]"
+        cd -- "$target[1]"
+    else if test -f "$target[1]"
+        nvim -- "$target[1]"
     end
 end

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Start Nano11 on demand or toggle Linux <-> Windows workspace 5.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+if [ -z "${SWAYSOCK:-}" ] || [ ! -S "${SWAYSOCK:-}" ]; then
+    SWAYSOCK="$(systemctl --user show-environment | sed -n 's/^SWAYSOCK=//p' | head -n 1)"
+    export SWAYSOCK
+fi
+if [ -z "${SWAYSOCK:-}" ] || [ ! -S "$SWAYSOCK" ]; then
+    echo 'win-focus-toggle: Sway IPC socket unavailable' >&2
+    exit 1
+fi
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+exec 9>"$runtime/win-focus-toggle.lock"
+flock -w 1 9 || exit 1
+focused_ws="$(swaymsg -r -t get_workspaces | jq -er '.[] | select(.focused) | .num')"
+# Launch through Sway, not the remapper's service, so the viewer inherits
+# the graphical session. Nano11 serializes startup and client creation.
+open_windows() {
+    ipc 'exec --no-startup-id ~/.local/bin/nano11 launch'
+}
+ipc() {
+    swaymsg -r "$1" | jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' >/dev/null
+}
+if [ "$(windows-backend active)" != 11 ]; then
+    open_windows
+    exit $?
+fi
+client_id="$(swaymsg -r -t get_tree |
+    jq -er '[.. | objects |
+        select(.app_id? == "nano11-looking-glass" or (
+           .window_properties.class? == "com.freerdp.client.sdl3" and
+           .name? == "FreeRDP: 127.0.0.1"
+        )) | .id][0] // empty')" || {
+    open_windows
+    exit $?
+}
+if [ "$focused_ws" = 5 ]; then
+    ipc 'workspace back_and_forth'
+    exit 0
+fi
+[[ "$client_id" =~ ^[0-9]+$ ]] || exit 1
+ipc 'workspace number 5'
+ipc "[con_id=$client_id] focus"

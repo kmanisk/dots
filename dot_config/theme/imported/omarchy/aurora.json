@@ -71,7 +71,7 @@
     "BASE0C": "#3fa894",
     "BASE0D": "#6e7fb8",
     "BASE0E": "#b06bc4",
-    "BASE0F": "#4a3a2e"
+    "BASE0F": "#765d49"
   },
   "base_30": {
     "baby_pink": "#b06bc4",
@@ -217,7 +217,7 @@
       "BASE0C": "#3fa894",
       "BASE0D": "#6e7fb8",
       "BASE0E": "#b06bc4",
-      "BASE0F": "#4a3a2e"
+      "BASE0F": "#765d49"
     }
   },
   "schema": 1,
@@ -246,10 +246,9 @@
     "author": "thevideinfra",
     "branch": "main",
     "commit": "7dbcceb8492e16523f080d70d0e2c3e43a2f2095",
-    "imported_at": "2026-11-01T01:58:53.445049",
+    "imported_at": "2026-11-02T23:22:39.107277",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/thevideinfra/omarchy-aurora-theme"
   },
   "type": "dark"

@@ -245,10 +245,9 @@
     "author": "leaflessbranch",
     "branch": "main",
     "commit": "1739db5d7fe25714347783517e3c0c6f8628718d",
-    "imported_at": "2026-11-01T01:58:46.265170",
+    "imported_at": "2026-11-02T23:21:17.229306",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/leaflessbranch/omarchy-apollo-after-dark-theme"
   },
   "type": "dark"

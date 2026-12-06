@@ -44,11 +44,11 @@ frame presentation freedom ↑
 tearing may occur
 ```
 
-Do **not enable it globally**. Test specifically for fullscreen games.
+Do **not enable it globally**. Current internal-output policy is `allow_tearing no` even for fullscreen games; an explicitly authorized A/B test would be needed to revisit this.
 
 ### 3. VRR / adaptive-sync configuration
 
-Previously disabled because of flicker, so do **not simply turn it back on**.
+**Update (2026-11-27):** VRR was retested on NVIDIA-direct eDP-1. User reported edge artifacts with VRR on/tearing allowed, absent with VRR off, and absent after disabling tearing then enabling VRR. Keep `adaptive_sync on` / `allow_tearing no` on both internal outputs. Longer gaming validation is pending; the old recommendation below is historical context.
 
 But with the current dGPU-only setup and newer NVIDIA/Sway/wlroots stack, this is one of the things worth retesting.
 
@@ -134,7 +134,7 @@ So for performance baseline keep the display pipeline boring:
 normal gamma/color profile
 no HDR
 no experimental color-management
-VRR only if proven stable
+VRR on, tearing off (desktop workaround verified; gaming validation pending)
 ```
 
 ## Next step: audit prompt for agy

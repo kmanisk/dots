@@ -1,6 +1,5 @@
-# Native fish tab completion for the unified on-demand Windows VM command.
+# Native fish completion for the single supported Windows VM (Nano11).
 complete -c win -f
-complete -c win -n 'test (count (commandline -opc)) -eq 1' -a '10 11' -d 'Select Windows guest'
-complete -c win -n 'test (count (commandline -opc)) -eq 1' -a 'start stop force-stop status logs menu here reconnect fps-on fps-off source-status client-status help' -d 'Windows VM action'
-complete -c win -n 'test (count (commandline -opc)) -eq 2; and contains -- (commandline -opc)[2] 10 win10 xlite' -a 'start stop force-stop status logs menu here reconnect fps-on fps-off source-status client-status help' -d 'Windows X-Lite action'
-complete -c win -n 'test (count (commandline -opc)) -eq 2; and contains -- (commandline -opc)[2] 11 win11 nano' -a 'start stop status logs menu here restart rdp help' -d 'Windows Nano11 action'
+complete -c win -n 'test (count (commandline -opc)) -eq 1' -a '11 start stop force-stop status current logs menu here reconnect restart rdp switch select help' -d 'Windows VM action'
+complete -c win -n 'test (count (commandline -opc)) -eq 2; and contains -- (commandline -opc)[2] switch select use' -a '11' -d 'Installed backend'
+complete -c win -n 'test (count (commandline -opc)) -eq 2; and contains -- (commandline -opc)[2] 11 win11 nano' -a 'start stop force-stop status logs menu here reconnect restart rdp help' -d 'Nano11 action'

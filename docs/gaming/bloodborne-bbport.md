@@ -28,7 +28,6 @@ The launcher and runtime read configuration from two files:
 
 - **Wrapper**: `~/.local/bin/bloodborne-run` (source of truth: `~/.local/share/chezmoi/dot_local/bin/executable_bloodborne-run`).
   - Switches automatically to Sway Workspace 4 (`swaymsg "workspace number 4"`).
-  - Sets Asus performance profile (`asusctl profile set Performance`).
   - Applies NVIDIA Blackwell/dGPU environment rules.
   - MangoHud performance telemetry enabled via `export MANGOHUD=1` and `~/.config/MangoHud/bb-probe.exe.conf` (`Alt+3` toggles overlay, `Alt+4` cycles font presets).
   - Supports `--config` / `-c` to open `Bloodborne.exe` GUI instead of `Play Bloodborne.exe`.
@@ -49,9 +48,9 @@ proton-add-game <path-to-folder-or-exe> [Optional Game Title]
 ```
 The utility automatically:
 1. Detects the primary game `.exe` (filtering installers, uninstalls, crash handlers, redists).
-2. Generates an isolated Proton prefix under `~/.local/share/Steam/steamapps/compatdata/<slug>`.
-3. Creates an optimized standalone runner in `~/.local/bin/<slug>-run` with NVIDIA dGPU offload, Asus Performance power profile, MangoHud telemetry, and Sway Workspace 4 auto-focus.
-4. Registers the title dynamically in `~/.config/rofi/custom-games.list` so it immediately appears in the `Alt+G` menu without manual edits.
+2. Derives a stable prefix name from the game title and passes it explicitly to the shared `nonsteam-run` wrapper (`--prefix <slug>`), unless overridden. The existing Bloodborne prefix at `compatdata/bloodborne` is not moved.
+3. Adds no per-game script to `~/.local/bin/`: optional `--perf`, `--mangohud`, `--lsfg` and runner selection are persisted as flags. **The special `bloodborne-run` launcher and its settings-GUI mode remain available** until independently migrated/tested.
+4. Registers the title dynamically in `~/.config/rofi/custom-games.list` and a desktop entry. See `docs/gaming/nonsteam/nonsteam-run.md` for duplicate guards, registration safety and prefixes.
 
 ## 5. Game Dump Data Requirement
 

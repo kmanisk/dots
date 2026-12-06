@@ -1,6 +1,29 @@
 {
   "accent": "#00ff41",
   "apps": {
+    "alacritty": {
+      "colors": {
+        "background": "#000000",
+        "color0": "#000000",
+        "color1": "#ff5555",
+        "color10": "#6bff9e",
+        "color11": "#e2ffb0",
+        "color12": "#b8ffd0",
+        "color13": "#d0ffe8",
+        "color14": "#b0ffe0",
+        "color15": "#d4ffe0",
+        "color2": "#00ff41",
+        "color3": "#caff70",
+        "color4": "#7de8a0",
+        "color5": "#a0ffcf",
+        "color6": "#5cffb0",
+        "color7": "#00ff41",
+        "color8": "#4d4d4d",
+        "color9": "#ff7b7b",
+        "foreground": "#00ff41",
+        "selection": "#0f3d1f"
+      }
+    },
     "cava": {
       "background": "default",
       "colors": [
@@ -10,6 +33,29 @@
       "gradient": 0,
       "gradient_count": 0,
       "source": "accent"
+    },
+    "kitty": {
+      "colors": {
+        "background": "#000000",
+        "color0": "#000000",
+        "color1": "#ff5555",
+        "color10": "#6bff9e",
+        "color11": "#e2ffb0",
+        "color12": "#b8ffd0",
+        "color13": "#d0ffe8",
+        "color14": "#b0ffe0",
+        "color15": "#d4ffe0",
+        "color2": "#00ff41",
+        "color3": "#caff70",
+        "color4": "#7de8a0",
+        "color5": "#a0ffcf",
+        "color6": "#5cffb0",
+        "color7": "#00ff41",
+        "color8": "#4d4d4d",
+        "color9": "#ff7b7b",
+        "foreground": "#00ff41",
+        "selection": "#0f3d1f"
+      }
     }
   },
   "assets": {

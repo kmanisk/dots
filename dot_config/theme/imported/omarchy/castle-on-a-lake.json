@@ -72,7 +72,7 @@
     "BASE0C": "#6090a0",
     "BASE0D": "#5870a8",
     "BASE0E": "#8060a0",
-    "BASE0F": "#5a4038"
+    "BASE0F": "#79564c"
   },
   "base_30": {
     "baby_pink": "#8060a0",
@@ -198,7 +198,7 @@
       "warning": "#d4b060"
     }
   },
-  "display_name": "Castle on a Lake",
+  "display_name": "Highlights",
   "name": "castle-on-a-lake",
   "palette": {
     "accent": "#9b6b9f",
@@ -218,7 +218,7 @@
       "BASE0C": "#6090a0",
       "BASE0D": "#5870a8",
       "BASE0E": "#8060a0",
-      "BASE0F": "#5a4038"
+      "BASE0F": "#79564c"
     }
   },
   "schema": 1,
@@ -247,10 +247,9 @@
     "author": "shmall03",
     "branch": "main",
     "commit": "ea91f869674eaa73537952c9b19b619316cbacd1",
-    "imported_at": "2026-11-01T01:59:22.629541",
+    "imported_at": "2026-11-02T23:28:14.360914",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/shmall03/omarchy-castle-on-a-lake-theme"
   },
   "type": "dark"

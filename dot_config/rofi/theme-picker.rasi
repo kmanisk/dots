@@ -8,7 +8,7 @@ configuration {
     show-icons:     true;
     sort:           true;
     sorting-method: "fzf";
-    matching:       "fuzzy";
+    matching:       "normal";
 }
 
 window {

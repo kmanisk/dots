@@ -70,7 +70,7 @@
     "BASE0C": "#8be9fd",
     "BASE0D": "#8be9fd",
     "BASE0E": "#ffc8dd",
-    "BASE0F": "#755f69"
+    "BASE0F": "#866d78"
   },
   "base_30": {
     "baby_pink": "#ffc8dd",
@@ -216,7 +216,7 @@
       "BASE0C": "#8be9fd",
       "BASE0D": "#8be9fd",
       "BASE0E": "#ffc8dd",
-      "BASE0F": "#755f69"
+      "BASE0F": "#866d78"
     }
   },
   "schema": 1,
@@ -245,10 +245,9 @@
     "author": "bjarneo",
     "branch": "main",
     "commit": "f63d3dbffe844886be1e0fa555d2ddc16b5fa366",
-    "imported_at": "2026-11-01T01:58:54.471833",
+    "imported_at": "2026-11-02T23:23:59.596220",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/bjarneo/omarchy-aura-theme"
   },
   "type": "dark"

@@ -4,14 +4,10 @@ set -euo pipefail
 
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 
-# Stop the Android session first so it can tear down cleanly.
-waydroid session stop >/dev/null 2>&1 || true
-for _ in $(seq 1 20); do
-    if ! waydroid status 2>/dev/null | grep -q 'Session:.*RUNNING'; then
-        break
-    fi
-    sleep 0.1
-done
+# Do not contact the D-Bus API when the daemon is stopped: it auto-activates.
+if systemctl is-active -q waydroid-container.service; then
+    waydroid session stop >/dev/null 2>&1 || true
+fi
 
 # Venus is only relevant to the legacy/fallback renderer mode.
 systemctl --user stop wd-venus.service >/dev/null 2>&1 || true
@@ -26,3 +22,10 @@ if ! sudo -n systemctl disable --now waydroid-container.service; then
         notify-send -u normal "Waydroid session stopped" "Container service may still be enabled/running; stop it manually if needed." || true
     exit 1
 fi
+# Confirm the stop without calling the auto-activating Waydroid status API.
+[[ "$(systemctl show waydroid-container.service -p ActiveState --value)" == inactive &&
+   "$(systemctl show waydroid-container.service -p MainPID --value)" == 0 &&
+   "$(timeout 5s sudo -n lxc-info -P /var/lib/waydroid/lxc -n waydroid -sH)" == STOPPED ]] || {
+    echo "waydroid-stop: unable to verify a stopped container." >&2
+    exit 1
+}

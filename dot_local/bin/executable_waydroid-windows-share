@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Optional writable Windows media folders; invoked only during Waydroid launch.
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin
+windows=/mnt/windows
+media=/mnt/Games/Other/Media
+shared="$HOME/.local/share/waydroid/data/media/0/Shared"
+raw=/data/media/0/Shared
+backing=/mnt/pass_through/0/emulated/0/Shared
+guest() { timeout 5s sudo -n waydroid shell -- "$@"; }
+fail() { echo "Waydroid Windows share: $*" >&2; exit 1; }
+rw_host() {
+    local opts
+    opts="$(findmnt -n -M "$1" -o VFS-OPTIONS)" || return 1
+    [[ ",$opts," == *,rw,* ]]
+}
+rw_guest() {
+    guest cat /proc/self/mountinfo | awk -v p="$1" '
+        $5==p && $6 ~ /(^|,)rw(,|$)/ { found=1 }
+        END { exit !found }'
+}
+# Missing optional Windows volume must not prevent Android from starting.
+mountpoint -q "$windows" || exit 0
+mountpoint -q /mnt/Games && mountpoint -q "$shared" &&
+    [[ "$media" -ef "$shared" ]] || fail "Games share unavailable"
+exec 9>"${XDG_RUNTIME_DIR:-/run/user/$UID}/waydroid-windows-share.lock"
+flock -w 5 9 || fail "another share operation is active"
+[[ ! -L "$media/Windows" ]] || fail "unexpected Windows shortcut"
+mkdir -p "$media/Windows"
+setfacl -m g:1023:r-x "$media/Windows"
+for name in Pictures Videos Movies; do
+    case "$name" in
+        Movies) src="$windows/Movies" ;;
+        *) src="$windows/Users/Administrator/$name" ;;
+    esac
+    [[ -d "$src" && ! -L "$src" ]] || continue
+    [[ "$(realpath -e "$src")" == "$src" && "$(findmnt -n -T "$src" -o TARGET)" == "$windows" ]] || fail "unexpected source: $src"
+    dst="$shared/Windows/$name"
+    placeholder="$media/Windows/$name"
+    [[ ! -L "$dst" && ! -L "$placeholder" ]] || fail "unexpected target symlink: $dst"
+    expected_gid="$(stat -c %g "$shared")"
+    if mountpoint -q "$dst"; then
+        [[ "$src" -ef "$dst" ]] || fail "unexpected mount: $dst"
+        if [[ "$(stat -c %g "$dst")" != "$expected_gid" ]]; then
+            [[ "$(systemctl show waydroid-container.service -p ActiveState --value)" == inactive ]] ||
+                fail "cannot migrate a running Windows share"
+            sudo -n umount -- "$dst" || fail "cannot unmount legacy Windows bind"
+        fi
+    fi
+    if ! mountpoint -q "$dst"; then
+        mountpoint -q "$placeholder" && fail "Unexpected mount alias at $placeholder"
+        mkdir -p "$placeholder"
+        [[ -z "$(ls -A -- "$dst")" ]] || fail "refusing to hide existing files: $dst"
+        setfacl -m g::r-x,g:1023:r-x "$placeholder"
+        if [[ "$expected_gid" == 1023 ]]; then
+            "$HOME/.local/bin/waydroid-media-bind" "$src" "$dst" || fail "ID-mapped Windows bind failed"
+        else
+            sudo -n mount --bind "$src" "$dst"
+        fi
+    fi
+    [[ "$src" -ef "$dst" && "$(stat -c %g "$dst")" == "$expected_gid" ]] ||
+        fail "Windows bind identity or GID mismatch: $dst"
+    if [[ "$expected_gid" == 1023 ]]; then
+        [[ "$(findmnt -n -M "$dst" -o PROPAGATION)" == private ]] ||
+            fail "Windows mapped bind is not private: $dst"
+    fi
+    if ! rw_host "$dst"; then sudo -n mount -o remount,bind,rw "$dst"; fi
+    rw_host "$dst" || fail "host share is not writable: $dst"
+    [[ "${1:-}" != --host-only ]] || continue
+    expected="$(stat -c %d:%i:%g "$dst")"
+    graw="$raw/Windows/$name"
+    gback="$backing/Windows/$name"
+    [[ "$(guest stat -c %d:%i:%g "$graw")" == "$expected" ]] || fail "raw Android mount unavailable: $name"
+    if ! rw_guest "$graw"; then guest mount -o remount,bind,rw "$graw"; fi
+    rw_guest "$graw" || fail "raw Android mount not writable: $name"
+    if [[ "$(guest stat -c %d:%i:%g "$gback" 2>/dev/null)" != "$expected" ]]; then
+        info="$(guest cat /proc/self/mountinfo)"
+        if grep -Fq " $gback " <<<"$info"; then fail "unexpected backing mount: $name"; fi
+        entries="$(guest ls -A "$gback")" || fail "backing directory unavailable"
+        [[ -z "$entries" ]] || fail "refusing to hide Android files: $name"
+        guest mount --bind "$graw" "$gback"
+    fi
+    [[ "$(guest stat -c %d:%i:%g "$gback")" == "$expected" ]] || fail "unexpected backing mount: $name"
+    if ! rw_guest "$gback"; then guest mount -o remount,bind,rw "$gback"; fi
+    rw_guest "$gback" || fail "backing mount is not writable: $name"
+    [[ "${1:-}" != --early ]] || continue
+    visible="$(guest ls -d "/sdcard/Shared/Windows/$name")"
+    [[ "$visible" == "/sdcard/Shared/Windows/$name" ]] || fail "Android Files path unavailable: $name"
+    printf 'Verified writable Windows media: %s\n' "$visible"
+done

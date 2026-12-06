@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Recover NVIDIA Waydroid graphics on demand, without a resident watcher.
+# Polkit authorizes any privileged setup; Android userdata is never reset.
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+CFG=/var/lib/waydroid/waydroid.cfg
+VERIFY=/usr/lib/waydroid-nvidia/native/dev/driver-mode
+SETUP=/usr/bin/waydroid-nvidia-setup
+SUBSURFACE="$HOME/.local/bin/waydroid-subsurface-ensure"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/waydroid"
+LOG="$STATE/driver-recovery.log"
+COMMAND="${1:---ensure}"
+
+usage() {
+    echo "Usage: waydroid-driver-ensure [--ensure|--check|--prefer-native]"
+    echo "  --ensure        repair driver mismatch when launching, fall back to Venus"
+    echo "  --check         read-only driver/vendor compatibility check"
+    echo "  --prefer-native explicitly retry faster native mode, fall back if unsupported"
+}
+case "$COMMAND" in
+    -h|--help) usage; exit 0 ;;
+    --ensure|--check|--prefer-native) ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+if [[ ! -r "$CFG" || ! -f "$VERIFY" || ! -x "$SETUP" ]]; then
+    echo "Waydroid driver check unavailable: missing config, verifier or setup tool" >&2
+    exit 1
+fi
+
+verify() { /usr/bin/python3 "$VERIFY" verify-active; }
+if [[ "$COMMAND" == "--check" ]]; then
+    verify
+    /usr/bin/python3 "$SUBSURFACE" --check
+    exit
+fi
+
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+exec {lockfd}>"$runtime/waydroid-driver-ensure.lock"
+if ! flock -w 600 "$lockfd"; then
+    echo "Waydroid driver recovery is already running; timed out" >&2
+    exit 1
+fi
+
+if [[ "$COMMAND" == "--ensure" ]] && verify >/dev/null 2>&1; then
+    # Upstream nvidia-setup may reset this to true after a driver update.
+    # Correct only with Android stopped; do not reset a running guest here.
+    if /usr/bin/python3 "$SUBSURFACE" --check >/dev/null 2>&1; then
+        exit 0
+    fi
+    if waydroid status 2>/dev/null | grep -Eq 'Session:[[:space:]]*RUNNING'; then
+        echo "Waydroid direct-subsurface fix needs a clean restart; run waydroid-stop, then relaunch" >&2
+        exit 1
+    fi
+    if ! pkexec /usr/bin/python3 "$SUBSURFACE"; then
+        echo "Waydroid subsurface repair failed; graphics setup was not reset" >&2
+        exit 1
+    fi
+    exit 0
+fi
+
+mkdir -p "$STATE"
+log() { printf '%s %s\n' "$(date -Is)" "$*" >>"$LOG"; }
+error() {
+    log "ERROR: $*"
+    echo "waydroid-driver-ensure: $*" >&2
+    command -v notify-send >/dev/null 2>&1 && \
+        notify-send -u critical "Waydroid NVIDIA recovery failed" "$*" || true
+}
+mode() {
+    awk -F= '$1 ~ /^[[:space:]]*nvidia_driver_mode[[:space:]]*$/ {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit
+    }' "$CFG"
+}
+current="$(mode)"
+current="${current:-nvidia-prolapse}"
+case "$current" in
+    nvidia-prolapse|venus|glibc-shim) ;;
+    *) error "Unrecognized NVIDIA driver mode '$current'; leaving unchanged"; exit 1 ;;
+esac
+
+if waydroid status 2>/dev/null | grep -Eq 'Session:[[:space:]]*RUNNING'; then
+    error "Android is running; stop Waydroid before changing driver modes"
+    exit 1
+fi
+if ! command -v pkexec >/dev/null 2>&1; then
+    error "polkit is missing; privileged NVIDIA repair unavailable"
+    exit 1
+fi
+
+# The upstream setup enables the container unit at boot. Always disable it
+# afterwards (including after a failed attempt); disabling does not stop it.
+run_setup() {
+    local selected="$1" rc=0
+    log "Attempting mode=$selected (ANGLE, 165Hz; Android data untouched)"
+    pkexec "$SETUP" --mode "$selected" --native-gl off --refresh 165 >>"$LOG" 2>&1 || rc=$?
+    if systemctl is-enabled --quiet waydroid-container.service; then
+        log "Restoring disabled-at-boot service"
+        if ! pkexec /usr/bin/systemctl disable waydroid-container.service >>"$LOG" 2>&1; then
+            error "Failed to disable container at boot; run: sudo systemctl disable waydroid-container.service"
+            return 91
+        fi
+    fi
+    if (( rc != 0 )); then
+        log "Mode $selected setup failed (exit $rc)"
+        return "$rc"
+    fi
+    # Restore compositor-safe Sway setting after upstream setup rewrites
+    # [properties], before any Android session is launched.
+    if ! pkexec /usr/bin/python3 "$SUBSURFACE" >>"$LOG" 2>&1; then
+        error "Failed to restore compositor-safe subsurface setting; see $LOG"
+        return 92
+    fi
+    log "Mode $selected setup succeeded; direct subsurfaces disabled"
+    return 0
+}
+
+log "GPU compatibility check failed: mode=$current; driver=$(cat /sys/module/nvidia/version 2>/dev/null || echo unknown)"
+selected="$current"
+[[ "$COMMAND" == "--prefer-native" ]] && selected=nvidia-prolapse
+
+rc=0
+if run_setup "$selected" && verify >>"$LOG" 2>&1; then
+    log "Driver verification passed in $selected mode"
+    exit 0
+else
+    rc=$?
+fi
+# Authentication cancellation must never trigger another authorization prompt.
+if (( rc == 126 || rc == 127 || rc == 91 || rc == 92 )); then
+    error "Repair needs authorization or service cleanup (exit $rc); see $LOG"
+    exit 1
+fi
+
+if [[ "$selected" != venus ]]; then
+    log "Selected mode unavailable; trying supported Venus fallback"
+    rc=0
+    if run_setup venus && verify >>"$LOG" 2>&1; then
+        log "Venus fallback passed verification"
+        command -v notify-send >/dev/null 2>&1 && \
+            notify-send -u normal "Waydroid NVIDIA fallback" "Using Venus until native driver compatibility is restored." || true
+        exit 0
+    else
+        rc=$?
+    fi
+fi
+
+error "NVIDIA repair and fallback failed (exit $rc); see $LOG. Android data was not reset."
+exit 1

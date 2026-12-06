@@ -56,6 +56,6 @@
 
 ## 4. Key References
 
-- [Gaming Documentation Hub](file:///home/onyx/docs/gaming/README.md)
-- [Proton Prefix Management](file:///home/onyx/docs/gaming/proton-prefix-dependency-management.md)
+- [Gaming Documentation Hub](../../gaming/README.md)
+- [Proton Prefix Management](../../gaming/proton-prefix-dependency-management.md)
 - [Source Code](file:///home/onyx/.local/src/egs)

@@ -1,5 +1,17 @@
 return {
     {
+        "mason-org/mason.nvim",
+        init = function()
+            vim.api.nvim_create_user_command("IdeToolsInstall", function()
+                require("lazy").load({ plugins = { "mason.nvim", "mason-lspconfig.nvim", "mason-conform.nvim", "mason-nvim-lint" } })
+            end, { desc = "Provision configured IDE tools on demand" })
+            vim.api.nvim_create_user_command("IdeParsersInstall", function()
+                require("lazy").load({ plugins = { "nvim-treesitter" } })
+                require("nvim-treesitter").install(vim.g.ide_parser_languages)
+            end, { desc = "Provision configured Treesitter parsers on demand" })
+        end,
+    },
+    {
         "nvim-treesitter/nvim-treesitter",
         branch = "main",
         event = { "BufReadPost", "BufNewFile" },
@@ -11,9 +23,18 @@ return {
 
     {
         "nvim-java/nvim-java",
-        ft = { "java" },
-        config = function()
-            require("configs.java").setup()
+        lazy = true,
+        init = function()
+            vim.api.nvim_create_autocmd("FileType", {
+                group = vim.api.nvim_create_augroup("IdeJavaProject", { clear = true }),
+                pattern = "java",
+                callback = function(args)
+                    if require("configs.lsp_budget").java_root(args.buf) then
+                        require("lazy").load({ plugins = { "nvim-java" } })
+                        require("configs.java").setup()
+                    end
+                end,
+            })
         end,
     },
 
@@ -54,7 +75,7 @@ return {
 
     {
         "williamboman/mason-lspconfig.nvim",
-        event = "VeryLazy",
+        lazy = true,
         dependencies = { "nvim-lspconfig" },
         config = function()
             require("configs.mason-lspconfig")
@@ -71,7 +92,7 @@ return {
 
     {
         "rshkarin/mason-nvim-lint",
-        event = "VeryLazy",
+        lazy = true,
         dependencies = { "nvim-lint" },
         config = function()
             require("configs.mason-lint")
@@ -88,7 +109,7 @@ return {
 
     {
         "zapling/mason-conform.nvim",
-        event = "VeryLazy",
+        lazy = true,
         dependencies = { "conform.nvim" },
         config = function()
             require("configs.mason-conform")
@@ -120,40 +141,11 @@ return {
         enabled = false,
     },
 
+    -- Native tasks replace code_runner's command triggers. Keep its installed
+    -- version and lock entry available for rollback, with no startup load.
     {
         "CRAG666/code_runner.nvim",
-        cmd = { "RunCode", "RunFile", "RunProject", "RunClose" },
-        cond = function()
-            return not vim.g.vscode
-        end,
-        opts = {
-            mode = "toggleterm",
-            focus = true,
-            startinsert = true,
-            term = {
-                position = "bot",
-                size = 8,
-            },
-            filetype = {
-                java = {
-                    "cd $dir &&",
-                    "javac $fileName &&",
-                    "java $fileNameWithoutExt",
-                },
-                python = "python3 -u",
-                c = "cd $dir && gcc $fileName -o /tmp/$fileNameWithoutExt && /tmp/$fileNameWithoutExt",
-                cpp = "cd $dir && g++ $fileName -o /tmp/$fileNameWithoutExt && /tmp/$fileNameWithoutExt",
-                rust = {
-                    "cd $dir &&",
-                    "rustc $fileName -o /tmp/$fileNameWithoutExt &&",
-                    "/tmp/$fileNameWithoutExt",
-                },
-                go = "go run",
-                javascript = "node",
-                typescript = "deno run",
-                sh = "bash",
-            },
-        },
+        lazy = true,
     },
 
     {

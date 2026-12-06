@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# Lightweight, on-demand app network launcher; does not modify global routing.
+set -euo pipefail
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/app-net/policies.conf"
+STATE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/app-net"
+PROXY="$HOME/.local/bin/app-net-wifi-socks"
+PROFILE="$HOME/.config/BraveSoftware/Brave-AppNet-WiFi"
+PORT=45115
+WIFI=wlan0
+
+usage() {
+    printf 'Usage: app-net brave [URL...] | status | set brave wifi|default\n' >&2
+}
+
+policy() {
+    if [[ -r "$CONFIG" ]]; then
+        awk -F= '$1=="brave" {print $2; exit}' "$CONFIG"
+    else
+        echo default
+    fi
+}
+
+socks_healthy() {
+    # A live PID is insufficient: a stopping proxy may have already closed its
+    # listening socket. Require an actual, bounded SOCKS5 handshake.
+    python3 - "$PORT" <<'PY'
+import socket
+import sys
+
+try:
+    with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=0.5) as sock:
+        sock.settimeout(0.5)
+        sock.sendall(b"\x05\x01\x00")
+        reply = sock.recv(2)
+        if len(reply) == 1:
+            reply += sock.recv(1)
+        sys.exit(0 if reply == b"\x05\x00" else 1)
+except OSError:
+    sys.exit(1)
+PY
+}
+
+proxy_alive() {
+    local pid cmdline
+    [[ -f "$STATE/proxy.pid" ]] || return 1
+    read -r pid < "$STATE/proxy.pid" || return 1
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    [[ -r "/proc/$pid/cmdline" ]] || return 1
+    cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline") || return 1
+    [[ "$cmdline" == *"$PROXY"* || "$cmdline" == *"$HOME/.config/scripts/network/app-net-wifi-socks"* ]] || return 1
+    socks_healthy
+}
+
+browser_args=(
+    "--user-data-dir=$PROFILE"
+    "--proxy-server=socks5://127.0.0.1:$PORT"
+    "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"
+    "--proxy-bypass-list=<-loopback>"
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+    "--disable-quic"
+    "--no-first-run"
+)
+
+command="${1:-}"
+case "$command" in
+    status)
+        printf 'brave=%s\n' "$(policy)"
+        printf 'default-route=%s\n' "$(ip -4 route get 1.1.1.1 2>/dev/null | head -n1)"
+        printf 'wifi-ip=%s\n' "$(ip -4 -o addr show dev "$WIFI" scope global 2>/dev/null | awk '{print $4; exit}')"
+        if proxy_alive; then echo 'wifi-proxy=running'; else echo 'wifi-proxy=stopped'; fi
+        exit 0
+        ;;
+    set)
+        [[ "${2:-}" == brave && ( "${3:-}" == wifi || "${3:-}" == default ) && $# == 3 ]] || { usage; exit 2; }
+        mkdir -p "$(dirname "$CONFIG")"
+        # Update the chezmoi source when present, so subsequent apply/update
+        # cannot silently overwrite the user's new per-app policy.
+        repo_config="$HOME/.local/share/chezmoi/dot_config/app-net/policies.conf"
+        policy_source="$CONFIG"
+        if [[ -f "$repo_config" && -w "$repo_config" ]]; then
+            policy_source="$repo_config"
+        fi
+        tmp=$(mktemp "${CONFIG}.tmp.XXXXXX")
+        repo_tmp=""
+        trap 'rm -f "$tmp" "${repo_tmp:-}"' EXIT
+        if [[ -r "$policy_source" ]]; then
+            awk -v mode="$3" '
+                /^brave=/ {if (!done++) print "brave=" mode; next}
+                {print}
+                END {if (!done) print "brave=" mode}
+            ' "$policy_source" > "$tmp"
+        else
+            printf 'brave=%s\n' "$3" > "$tmp"
+        fi
+        chmod 600 "$tmp"
+        if [[ "$policy_source" == "$repo_config" ]]; then
+            repo_tmp=$(mktemp "${repo_config}.tmp.XXXXXX")
+            cp "$tmp" "$repo_tmp"
+            chmod 600 "$repo_tmp"
+            mv -f "$repo_tmp" "$repo_config"
+        fi
+        mv -f "$tmp" "$CONFIG"
+        trap - EXIT
+        printf 'Brave policy=%s; applies to next launch.\n' "$3"
+        exit 0
+        ;;
+    brave)
+        shift
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac
+
+mode=$(policy)
+if [[ "$mode" == default ]]; then
+    exec brave-origin "$@"
+fi
+if [[ "$mode" != wifi ]]; then
+    printf 'app-net: unsupported Brave policy: %s\n' "$mode" >&2
+    exit 2
+fi
+
+# Never silently use the tether when Wi-Fi is absent.
+if ! ip -4 -o addr show dev "$WIFI" scope global | grep -q ' inet '; then
+    echo 'app-net: Wi-Fi is unavailable; Brave Wi-Fi instance not started.' >&2
+    exit 1
+fi
+[[ -x "$PROXY" ]] || { echo "app-net: missing $PROXY" >&2; exit 1; }
+
+mkdir -p "$STATE"
+chmod 700 "$STATE"
+exec 9>"$STATE/launch.lock"
+flock -x 9
+
+owned_proxy=""
+cleanup() {
+    if [[ -n "${owned_proxy:-}" ]]; then
+        kill "$owned_proxy" 2>/dev/null || :
+        # Avoid waiting forever on a relay closing active sockets.
+        for _ in {1..15}; do
+            kill -0 "$owned_proxy" 2>/dev/null || break
+            sleep 0.1
+        done
+        kill -KILL "$owned_proxy" 2>/dev/null || :
+        wait "$owned_proxy" 2>/dev/null || :
+        if [[ -r "$STATE/proxy.pid" ]]; then
+            local current_pid
+            read -r current_pid < "$STATE/proxy.pid" || :
+            if [[ "$current_pid" == "$owned_proxy" ]]; then
+                rm -f "$STATE/proxy.pid"
+            fi
+        fi
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+start_proxy_locked() {
+    proxy_alive && return 0
+    # Never borrow or replace an unrelated listener on the proxy port.
+    if ss -Hlnpt "( sport = :$PORT )" 2>/dev/null | grep -q '127.0.0.1'; then
+        echo "app-net: SOCKS port $PORT is occupied by an unhealthy listener." >&2
+        return 1
+    fi
+
+    "$PROXY" --interface "$WIFI" --port "$PORT" 9>&- >"$STATE/proxy.log" 2>&1 &
+    owned_proxy=$!
+    printf '%s\n' "$owned_proxy" > "$STATE/proxy.pid"
+    for _ in {1..30}; do
+        kill -0 "$owned_proxy" 2>/dev/null || break
+        socks_healthy && return 0
+        sleep .1
+    done
+    echo "app-net: Wi-Fi proxy did not initialize; see $STATE/proxy.log" >&2
+    return 1
+}
+
+start_proxy_locked || exit 1
+
+flock -u 9
+brave-origin "${browser_args[@]}" "$@" 9>&- &
+browser_pid=$!
+browser_rc=0
+wait "$browser_pid" || browser_rc=$?
+
+# Chromium can detach its browser process after returning from its launcher.
+# Briefly allow that process to appear before cleaning up the proxy.
+for _ in {1..20}; do
+    pgrep -u "$(id -u)" -f -- "--user-data-dir=$PROFILE" >/dev/null && break
+    sleep .2
+done
+
+# Even launches that reused an existing proxy must remain able to recover it
+# when its previous owner exits. Never change the host default route.
+while pgrep -u "$(id -u)" -f -- "--user-data-dir=$PROFILE" >/dev/null; do
+    if ! proxy_alive; then
+        flock -x 9
+        if ! proxy_alive; then
+            start_proxy_locked || :
+        fi
+        flock -u 9
+    fi
+    sleep 4
+done
+exit "$browser_rc"

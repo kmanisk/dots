@@ -1,78 +1,72 @@
--- nvim-java / jdtls tuning.
---
--- nvim-java launches jdtls with a hardcoded "-Xms1G" heap floor and, by
--- default, a second JVM for the Spring Boot language server. With one small
--- file open that came to ~1.27 GB of RSS (jdtls 970 MB, Spring Boot ~240 MB,
--- editor ~65 MB) even though the JVM only retained ~180 MB of live objects.
---
--- The flags below bring the same setup to roughly 640 MB peak, and the Spring
--- Boot server is not started at all. Everything else (lombok agent, jdtls
--- plugin bundles, workspace) is left at the upstream defaults.
-
+-- Installed nvim-java packages only; no installer on opening a buffer.
 local M = {}
-
--- 128m is enough for small and medium workspaces; raise the ceiling if a very
--- large multi-module project ever runs into OutOfMemoryError.
---
--- G1 keeps the peak heap committed after a workspace import, so the free-ratio
--- bounds plus the periodic idle collection hand that memory back to the OS.
-local JVM_FLAGS = {
-    "-Xms128m",
-    "-Xmx1g",
-    "-XX:MinHeapFreeRatio=10",
-    "-XX:MaxHeapFreeRatio=40",
-    "-XX:G1PeriodicGCInterval=180000",
-    -- C1 only: a language server is short-lived work, so the C2 compiler and
-    -- its code cache buy little and cost ~150 MB of RSS here. Remove this line
-    -- if a very large workspace ever feels sluggish.
-    "-XX:TieredStopAtLevel=1",
-}
-
---- Replaces the hardcoded heap floor in nvim-java's jdtls command builder.
---- The builder resolves `cmd.get_jvm_args` through its module table on every
---- launch, so overriding the field here is enough.
-local function patch_jvm_args()
-    local ok, cmd = pcall(require, "java-core.ls.servers.jdtls.cmd")
-    if not ok or cmd._heap_patched then
-        return
-    end
-    cmd._heap_patched = true
-
-    local get_jvm_args = cmd.get_jvm_args
-    cmd.get_jvm_args = function(config)
-        local args = get_jvm_args(config)
-        local replaced = false
-
-        for i, arg in ipairs(args) do
-            if arg == "-Xms1G" then
-                table.remove(args, i)
-                for offset, flag in ipairs(JVM_FLAGS) do
-                    table.insert(args, i + offset - 1, flag)
-                end
-                replaced = true
-                break
-            end
-        end
-
-        if not replaced then
-            for _, flag in ipairs(JVM_FLAGS) do
-                args:push(flag)
-            end
-        end
-
-        return args
-    end
+local budget = require("configs.lsp_budget")
+local function existing(path)
+    return vim.uv.fs_stat(path) and path or nil
 end
 
 function M.setup()
+    if M.configured then return end
+    local defaults = require("java.config")
+    local base = vim.fn.stdpath("data") .. "/nvim-java/packages/"
+    local jdtls = existing(base .. "jdtls/" .. defaults.jdtls.version)
+    local jdk = vim.fn.glob(base .. "openjdk/" .. defaults.jdk.version .. "/jdk-*", false, true)[1]
+    local lombok = existing(base .. "lombok/" .. defaults.lombok.version .. "/lombok-" .. defaults.lombok.version .. ".jar")
+    local tests = existing(base .. "java-test/" .. defaults.java_test.version .. "/extension")
+    local debug = existing(base .. "java-debug/" .. defaults.java_debug_adapter.version .. "/extension")
+    if not jdtls or not jdk or vim.fn.executable(jdk.."/bin/java")~=1 then
+        vim.notify("Java LSP requires existing compatible JDTLS/JDK packages; no automatic install.",vim.log.levels.WARN)
+        return
+    end
+    local builder = require("java-core.ls.servers.jdtls.cmd")
+    -- Override only JVM resource flags and use the resolved project root,
+    -- not Neovim's global cwd, for JDTLS's workspace cache.
+    if not builder._local_budget then
+        builder._local_budget = true
+        local original=builder.get_jvm_args
+        builder.get_jvm_args=function(config)
+            local args=original(config)
+            for i=#args,1,-1 do
+                if args[i]:match("^%-Xm[sx]") then table.remove(args,i) end
+            end
+            for _,flag in ipairs({
+                "-Xms64m","-Xmx512m","-XX:ActiveProcessorCount=2",
+                "-XX:MinHeapFreeRatio=10","-XX:MaxHeapFreeRatio=40",
+                "-XX:TieredStopAtLevel=1","-XX:ReservedCodeCacheSize=64m",
+            }) do args:push(flag) end
+            return args
+        end
+        builder.get_cmd=function(config)
+            return function(dispatchers,lsp_config)
+                local args=builder.get_jvm_args(config):concat(builder.get_jar_args(config,lsp_config.root_dir))
+                return vim.lsp.rpc.start(budget.nice(args),dispatchers,{
+                    cwd=lsp_config.root_dir,env=lsp_config.cmd_env,detached=lsp_config.detached,
+                })
+            end
+        end
+    end
     require("java").setup({
-        -- Extra ~240 MB JVM that only matters inside Spring applications.
-        spring_boot_tools = { enable = false },
+        jdtls={path=jdtls,auto_install=false},
+        jdk={path=jdk,auto_install=false},
+        lombok={path=lombok,enable=lombok~=nil,auto_install=false},
+        java_test={path=tests,enable=tests~=nil,auto_install=false},
+        java_debug_adapter={path=debug,enable=debug~=nil,auto_install=false},
+        spring_boot_tools={enable=false,auto_install=false},
     })
-
-    patch_jvm_args()
-
+    vim.lsp.config("jdtls",{
+        root_dir=function(buf,on_dir)
+            local dir=budget.java_root(buf)
+            if dir then on_dir(dir) end
+        end,
+        settings={java={
+            autobuild={enabled=false},
+            configuration={updateBuildConfiguration="interactive"},
+            referencesCodeLens={enabled=false},
+            implementationsCodeLens={enabled=false},
+            completion={maxResults=60},
+        }},
+    })
+    M.configured=true
     vim.lsp.enable("jdtls")
 end
-
 return M

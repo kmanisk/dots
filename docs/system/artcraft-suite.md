@@ -98,3 +98,9 @@ Verification performed live on 2026-11-05:
    - Ribbon height reduced from 557px to 310px (including Sway title chrome).
    - Visible spreadsheet rows increased from 13 to 39.
    - Text rendering matches crisp native panel resolution.
+
+## PDF opening policy (2026-11-29)
+
+PdfCraft is the default desktop PDF application (`application/pdf` and `application/x-pdf` via managed mimeapps.list). Opening PDFs inside Brave should use Chromium's built-in viewer, including the browser's normal PDF-download opening path; the live profile has neither always_open_pdf_externally nor open_pdf_in_system_reader set and no managed policy forces external PDF opening. Do not use a blanket browser-to-PdfCraft redirect or change the running browser's Preferences file. Files opened externally via Thunar/Yazi/xdg-open intentionally use PdfCraft. Brave remains available as an alternate handler. Default MIME resolution verified; clicking a completed browser download was not independently exercised.
+
+Zathura, its four document plugins and the exclusively dependent libmupdf package were removed; obsolete Zathura MIME defaults, local desktop entries, configuration and managed window rules were retired. PdfCraft 0.22.0-1 remains installed. No browser restart or Sway reload.

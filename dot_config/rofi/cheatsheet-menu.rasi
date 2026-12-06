@@ -1,0 +1,4 @@
+/** Shared general menu layout. */
+@import "~/.config/rofi/menu-common.rasi"
+window { width: 640px; }
+entry { placeholder: "Find a shortcut..."; }

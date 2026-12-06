@@ -1,26 +1,77 @@
 # Elden Ring — Linux Setup, Mod Architecture & Experience Log
 
+**Installation Status (2026-11-30):** **UNINSTALLED (Base game removed; saves, randomizer, ModEngine 2, Proton prefix & launchers preserved)**  
 **Platform:** Windows 64-bit binary running via Proton  
 **Target Hardware:** ASUS TUF Gaming F16 (Intel i5-13450HX + NVIDIA GeForce RTX 5050 Mobile Blackwell `sm_120`, 8GB GDDR7 @ 1920x1200 165Hz)  
 **Operating System:** CachyOS rolling (BORE/EEVDF kernel) · Sway (Wayland) / i3wm (X11)  
-**Compatdata Prefix:** `~/.local/share/Steam/steamapps/compatdata/2703476723` (symlinked from AppID `1245620`)  
-**Save Backup Location:** `~/.local/share/EldenRing_Save_Backup/EldenRing/76561197960271872/ER0000.sl2`  
+**Compatdata Prefix (Preserved):** `~/.local/share/Steam/steamapps/compatdata/2703476723` (symlinked from AppID `1245620`, ~1.1 GB, contains .NET 8.0 Desktop Runtime & Randomizer `user.config`)  
+**Archived Saves (Preserved):**
+- Chezmoi Archive: `saved_games/EldenRing/76561197960271872/ER0000.sl2` (2026-11-24 campaign save, SHA-256 `a2bbc587b8401f6e6217f669e1f8ec60148b430d6b5c63f3d9df9d53c7cf9453`) + `GraphicsConfig.xml` (SHA-256 `6958a59955ad9b8ad12ba81c0fc65c95f1d51d32620937f24ea714421fe237e3`)
+- Local Rolling Backups: `~/.local/share/EldenRing_Save_Backup/` (includes `save_backup_20261124_final/` with `.bak`/`.randobak`, plus historical Oct 12 / Nov 15 / Nov 16 snapshots) and `~/backups/EldenRing_Saves_Backup/`
+- Live Prefix Copy: `~/.local/share/Steam/steamapps/compatdata/2703476723/pfx/drive_c/users/steamuser/AppData/Roaming/EldenRing/76561197960271872/ER0000.sl2`
 
 ---
 
-## 1. Quick Status Overview
+## 0. Current Uninstall & Preserved Randomizer Status (Verified 2026-11-30)
+
+### Base Game Uninstalled (~69.6 GB Reclaimed)
+On 2026-11-30, the bulk base game files (`Game/Data0-3.bdt/.bhd`, `DLC.bdt/.bhd`, `movie/`, `movie_dlc/`, `sd/`, `EasyAntiCheat/`, `crashdumps/`, `eldenring.exe`, `eldenring.exe.bak`, `start_protected_game.exe`, base DLLs/cache, plus `AdvGuide/`, `ArtbookOST/`, `ERD_ArtbookOST/`) were removed from `/mnt/Games/NonSteamGames/ELDEN RING/`, reducing `/mnt/Games` usage from 367G to 297G (386G free) and leaving ~379 MB in `/mnt/Games/NonSteamGames/ELDEN RING/`.
+
+Preserved on disk inside `/mnt/Games/NonSteamGames/ELDEN RING/` and `~/.local/`:
+- `randomizer/` (197 MB): Item & Enemy Randomizer v0.12.2 (`EldenRingRandomizer.exe`), active generated `regulation.bin`, randomized `event/`, `map/`, `msg/`, `script/`, `sfx/`, `spoiler_logs/`, and `config_eldenringrandomizer.toml`.
+- `fog/` (118 MB): Fog Gate Randomizer (`FogMod.exe`), `regulation.bin`, `graph.dot`, and `spoiler_logs/`.
+- `ModEngine2/ModEngine-2.1.0.0-win64/` (59 MB): ModEngine 2.1.0.0 (`modengine2_launcher.exe`), `better_hud/`, `detailed_desc/`, `natives/` (`DelayedModLoader`, `MapForGoblins`, `TransmogrifyArmor`, parked `FasterRevival`), `imco/`, `hud/`, TOML profiles, and session logs.
+- `Game/` (~3.3 MB preserved): `Game/mods/` (`CameraFix.dll`, `PauseTheGame.dll`, `SkipTheIntro.dll`, `RemoveVignette.dll`, `RemoveChromaticAberration.dll`, `erfps.dll`, INIs, logs), `Game/dinput8.dll`, `Game/mod_loader_config.ini`, `Game/MangoHud.conf`, and `Game/mod-backups/`.
+- `~/.config/eldenring/`: `config_randomizer_stack.toml` and `mod_loader_config.ini` (synchronized with chezmoi).
+- `~/.local/bin/eldenring-*`: `eldenring-lsfg` (with missing-exe guard), `eldenring-launch-inner`, `eldenring-randomizer-gui`, `eldenring-fog-gui`, `eldenring-run`.
+- `rofi-games` (`Alt+g`) checks for `Game/eldenring.exe` so Elden Ring automatically hides from the menu while uninstalled.
+
+### Last Verified Live Randomizer & Mod Stack Status (2026-11-24 Session Logs)
+Evidence from `modengine_2026-11-24.log`, `MapForGoblins_2026-11-24.log`, `ertransmogrify_2026-11-24.log`, `CameraFix/log.txt`, and `PauseTheGame/log.txt` confirms the complete stack operated cleanly across the final 56-minute session (`2026-11-24 00:01:59` to `00:58:42 IST`) before uninstallation:
+- **Item & Enemy Randomizer (v0.12.2) — WORKING:**
+  - **Active Seed:** `1079521189` (generated `2026-11-15 16:38`, spoiler log `randomizer/spoiler_logs/2026-11-15_16.37.45_log_1079521189_08466.txt`).
+  - **Active Options String:** `allcraft allmaps bossbgm changestats crashfix dlc dlcblessing dlckeysilo earlylegacy earlymedal editnames enemy item mats nerflantern nerfmalenia nightday nocaves phasehp raceloc_health raceloc_scadu raceloc_shops racemode_health racemode_key racemode_scadu racemode_upgrades scale snowfast sombermode spellshops swapboss swaprewards v16 weaponprogression woodsfast bias:20 seed:1079521189`
+  - **Vanilla Checksum Advisory:** `EldenRingRandomizer.exe` reports non-critical mismatch on `event/common_func.emevd.dcx` and `event/common.emevd.dcx` due to v1.17.2 patch changes; randomization completes and plays cleanly.
+  - **GUI Wrapper (`eldenring-randomizer-gui`):** Parks `user_settings.py` during GUI execution (prevents MangoHud/.NET Avalonia `SIGABRT`) and clears `user.config` `Mod` merge path before launch.
+- **Fog Gate Randomizer (`fog/FogMod.exe`) — PRESERVED / NOT MERGED IN ACTIVE STACK:**
+  - Standalone `fog/` output from 2026-10-17 remains preserved, but active `config_randomizer_stack.toml` loads only the Item & Enemy Randomizer (`randomizer/`) + QoL layers.
+- **ModEngine 2 + External DLL Stack — ALL ACTIVE MODS WORKING:**
+  - `RandomizerCrashFix.dll`: Loaded cleanly at base `0x6ffffc380000`.
+  - `MapForGoblins.dll` (v2.1.6): Loaded cleanly; automatically relocated all 46 anchors for `eldenring.exe` v2.7.2.0, expanded 7,376 markers with `live_loot_flags = true`, `live_loot_labels = true`, `live_loot_icons = true`, `anonymous_loot = true`, and `menu_render_mode = native`.
+  - `ertransmogrify.dll` (v2.4.14): Detected Shadow of the Erdtree and Tarnished Pack, patched Site of Grace talk scripts (`include_unobtained_armor = true`), and cleanly deinitialized on exit.
+  - `DelayedModLoader.dll`: Waited 7 seconds post-init and successfully injected `CameraFix.dll` (both camera rotation/reset signatures matched and patched) and `PauseTheGame.dll` (found window `ELDEN RING`, toggle bound to `p` / `lthumbpress+xa`).
+  - **Parked / Disabled:** `FasterRevival.dll` v1.0.0 remains intentionally excluded (verified black-screen trigger). `RemoveChromaticAberration.dll`, `RemoveVignette.dll`, `SkipTheIntro.dll`, `erfps.dll`, and `imco/` remain unused on disk.
+- **Mod Loader File Layers (Priority Order):**
+  1. `randomizer/` (Item & Enemy Randomizer v0.12.2 output + `regulation.bin`)
+  2. `better_hud/` (Minimal HUD / Compass v1.3)
+  3. `detailed_desc/` (Detailed Item Descriptions v1.3.4, without `regulation.bin`)
+- **Launch Defaults (`eldenring-lsfg` / `eldenring-launch-inner`):**
+  - `ENABLE_LSFG` defaults to `1` (`LSFG 2x`, `multiplier=2`, `flow_scale=1.0`, `pacing_mode="vsync"`, doubling patched 70.0 FPS engine cap to 140 FPS on 165Hz eDP-1 without gamescope).
+  - `ELDENRING_MANGOHUD` defaults to `1` (`Game/MangoHud.conf` injected via `user_settings.py`, `blacklist` excludes `modengine2_launcher.exe`, starts hidden via `preset=1,2,0`, toggled with `Alt+3`).
+  - Power policy handled by shared `game-power.sh`; display scaling (`1.30 -> 1.0` and restore) handled by shared `game-display.sh`.
+
+### How to Reinstall and Resume Immediately
+1. Copy vanilla Elden Ring v1.17.2 (`Game/`, `Product Version Number: 2.7.2.0`) back into `/mnt/Games/NonSteamGames/ELDEN RING/Game/` without overwriting preserved `Game/mods/`, `Game/dinput8.dll`, `Game/mod_loader_config.ini`, or `Game/MangoHud.conf`.
+2. Ensure `chmod +x eldenring.exe start_protected_game.exe` and re-apply the two in-place binary patches on `eldenring.exe` (16:10 bypass at offset `27191118`: `74 4f` -> `eb 4f`; 70.0 FPS cap at offset `15226541`: `1/70.0 = a1 0e 6a 3c`).
+3. Preserved prefix `2703476723` already contains the Nov 24 save (`ER0000.sl2`), `GraphicsConfig.xml`, and .NET 8.0; `Alt+g` will automatically detect `Game/eldenring.exe` and resume on seed `1079521189`.
+
+---
+
+## 1. Quick Status Overview (Last Verified Runtime: 2026-11-24)
 
 | Component | Status | Implementation Details |
 |---|---|---|
-| **DirectX 12 / VKD3D** | **WORKING** | `VKD3D_CONFIG="no_upload_hvv,force_host_cached"` and `PROTON_ENABLE_NVAPI=0` for Blackwell RTX 5050 stability. |
+| **DirectX 12 / VKD3D** | **WORKING** | `VKD3D_CONFIG="no_upload_hvv,force_host_cached"` and `PROTON_ENABLE_NVAPI=0` for Blackwell RTX 5050 stability. Game updated to v1.17.2 / App Ver 1.17.2 (`Product Version Number: 2.7.2.0`, `86,973,008` bytes in `eldenring.exe`). |
 | **GPU Offloading** | **WORKING** | Direct PRIME offload (`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only`). |
-| **LSFG-VK 2.0 (Frame Gen)** | **EXPERIMENTAL OPT-IN** | The unchanged 4x profile (`flow_scale=0.8`, Performance Mode, vsync pacing) rendered in November 3/5 tests but produced a persistent fully black frame on November 6. In a same-session controlled A/B test, `ENABLE_LSFG=0` rendered changing frames with identical randomizer/QoL DLLs. Normal launches therefore disable LSFG; use `ENABLE_LSFG=1 eldenring-lsfg` only to re-test 4x. |
-| **MangoHud Hardware Monitor** | **PARKED BY DEFAULT** | 2026-11-03 A/B testing proved MangoHud injection freezes Elden Ring on the startup presentation surface under the current Proton/VKD3D stack; logs report unsupported `VK_PRESENT_MODE_FIFO_RELAXED_KHR`. Normal launches write an empty `user_settings.py`. Diagnostic-only opt-in: `ELDENRING_MANGOHUD=1 eldenring-run`. |
+| **LSFG-VK 2.0 (Frame Gen)** | **WORKING (2x DEFAULT)** | Configured profile `Elden Ring` in `conf.toml` with `multiplier=2`, `flow_scale=1.0`, `pacing_mode="vsync"`, and `performance_mode=false`. Engine binary patched to locked 70.0 FPS base (`1 / 70.0` at offset `15226541`), doubled by LSFG 2x to locked 140 FPS on the 165Hz panel without presentation artifacts. |
+| **Native 1920x1200 Display** | **WORKING** | In-place binary patch at offset `27191118` (`74 4f` -> `eb 4f`) bypasses hardcoded 16:9 aspect ratio and eliminates letterbox bars. Automatic Sway fractional-scale bypass in `eldenring-lsfg` now uses the shared game-display transaction (2026-11-27): target only the gaming output, lock against concurrent generic/Elden Ring launchers, conditionally restore the original output scale at exit. The existing immutable CS2 launcher is independent. See ../nonsteam-run.md. `GraphicsConfig.xml` configured to native 1920x1200. |
+| **MangoHud Hardware Monitor** | **WORKING (DEFAULT)** | Active with presets `1,2,0`, displaying base 70 FPS, LSFG 140 FPS (2x), CPU/GPU wattage, temperatures, and memory utilization cleanly on the top-left HUD. |
 | **DLL Mod Loader** | **WORKING** | EldenModLoader (`dinput8.dll`) hooks on boot with `WINEDLLOVERRIDES="dinput8=b"`. |
 | **Camera Fix Mod** | **WORKING** | `CameraFix.dll` disables auto-rotation and target lock camera snaps. |
+| **Transmogrify Armor** | **WORKING (ACTIVE)** | `ertransmogrify.dll` v2.4.14 loaded via ModEngine2 `external_dlls`. Configured with `include_unobtained_armor = true` to allow cosmetic selection of any armor set in the game from Site of Grace menus while preserving baseline combat stats and weights. |
 | **ModEngine 2 & Randomizer** | **WORKING** | ModEngine 2 loads randomized assets dynamically from `randomizer/`. .NET 8.0 Desktop Runtime installed in prefix for Randomizer GUI. |
-| **Randomizer QoL DLL stack** | **WORKING** | Managed `config_randomizer_stack.toml`: RandomizerCrashFix + Map for Goblins v2.1.6 directly through ModEngine, with CameraFix + PauseTheGame loaded after 7 seconds by `DelayedModLoader`. Faster Revival v1.0.0 is parked because it reproducibly causes the persistent black startup surface. |
-| **Rofi Game Menu (`Alt + g`)** | **WORKING** | `ELDEN RING (Stable / no LSFG)` is the default; `ELDEN RING + LSFG 4x (experimental)` remains optional, with existing randomizer GUI entries retained. |
+| **Randomizer QoL DLL stack** | **WORKING** | Managed `config_randomizer_stack.toml`: RandomizerCrashFix + Map for Goblins v2.1.6 + Transmogrify Armor directly through ModEngine, with CameraFix + PauseTheGame loaded after 7 seconds by `DelayedModLoader`. Faster Revival v1.0.0 is parked. |
+| **Rofi Game Menu (`Alt + g`)** | **WORKING** | Unified single game entry: `ELDEN RING (Randomizer + 2x LSFG)`. Reroll and Fog Gate GUIs remain independently accessible. |
 
 ---
 
@@ -62,7 +113,17 @@
    - Live DLL: `ModEngine2/.../natives/DelayedModLoader/DelayedModLoader.dll`.
    - ModEngine loads this helper at process initialization; it waits 7 seconds, then loads CameraFix and PauseTheGame after Elden Ring has completed enough startup for their scans/hooks.
 
-8. **LSFG-VK 2.0 — INSTALLED, OPT-IN**
+8. **Detailed Item Descriptions v1.3.4 — ACTIVE**
+   - Assets: `ModEngine2/.../detailed_desc/menu/` and `detailed_desc/msg/engus/`.
+   - Layered in `config_randomizer_stack.toml` as secondary mod directory after `randomizer`.
+   - `regulation.bin` is strictly omitted to preserve the active Randomizer seed and parameter logic.
+
+9. **Better HUD And Compass v1.3 (Minimal HUD Merge) — ACTIVE**
+   - Assets: `ModEngine2/.../better_hud/menu/01_000_fe.gfx` and `02_000_ingametop.gfx`.
+   - Layered in `config_randomizer_stack.toml` ahead of `detailed_desc`.
+   - Modifies frontend and top in-game navigation bar: shrinks the compass to 80% and dims opacity to 50% for a cleaner, non-intrusive cinematic exploration view while retaining navigation headings.
+
+10. **LSFG-VK 2.0 — INSTALLED, OPT-IN**
    - `~/.config/lsfg-vk/conf.toml`: the historical 4x profile remains intact (`multiplier=4`, `flow_scale=0.8`, Performance Mode, vsync pacing) for optional re-testing, but LSFG is **disabled by default** after the 2026-11-06 black-screen regression. Previous November 3/5 launches rendered with 4x; that does not establish reliability on the current session.
 
 ### Parked / not in the active profile
@@ -72,9 +133,13 @@
 - Minimal HUD / My HUD Tweaks remain in the disabled custom ModEngine profile.
 - IMCO remains disabled because its old `regulation.bin` could not be merged safely with the current randomizer.
 
+### Transmogrify Armor & Cosmetic Mods
+
+- **Transmogrify Armor 2.4.14 — ACTIVE:** Installed binary release in `ModEngine2/.../natives/TransmogrifyArmor/ertransmogrify.dll` with `include_unobtained_armor = true`. Allows instant visual transmogrification into any armor set from the Site of Grace menu without altering gameplay stats, weights, or item progression.
+- **Parts / Mesh Replacers:** Custom 3D armor and weapon models (.dcx files in `parts/`) can be added to ModEngine's `mod/parts/` directory with zero conflict with Randomizer or `regulation.bin`.
+
 ### Candidate QoL mods not installed
 
-- **Transmogrify Armor 2.4.14:** official source was evaluated, but its pinned Windows-oriented `elden-x` dependency does not cross-build cleanly with the Linux clang-cl/MSVC compatibility toolchain (`std::span` over forward-declared game-state types). Do not patch those game-memory structures merely to force a Linux build; install the official Windows/Nexus binary when available locally.
 - **Adaptive Bar Scaling compatibility port:** the current 1.17 / exe 2.7.0.0 build is distributed through Nexus, but no corresponding public source was found in the author's repositories and Nexus file delivery requires authenticated binary access. No mirror was substituted.
 - **Glorious Merchant:** intentionally not installed.
 
@@ -82,32 +147,35 @@
 
 ## 3. Launcher Architecture & Orchestration
 
-### Main Game Launcher (`~/.local/bin/eldenring-lsfg` → `eldenring-launch-inner`)
+### Main Game Launcher (`~/.local/bin/eldenring-lsfg` -> `eldenring-launch-inner`)
+- **Missing-executable guard (2026-11-30):** Exits early with a critical desktop notification before changing display scale or power profile if `/mnt/Games/NonSteamGames/ELDEN RING/Game/eldenring.exe` is absent (current uninstalled state).
 - **No gamescope, no CPU pinning:** Proton (`proton-cachyos-slr`, ntsync) runs ModEngine2 directly on Sway Workspace 4. Do NOT add `taskset -c 0-11` — see §5, it kills the launch.
-- **Inner supervision:** `eldenring-launch-inner` runs `modengine2_launcher.exe` in the foreground, then `wineserver -w`, so the supervisor lives for the whole session and `asusctl` restores Balanced only after exit.
+- **Inner supervision:** `eldenring-launch-inner` runs `modengine2_launcher.exe` in the foreground, then `wineserver -w`, so the supervisor lives for the whole session.
 - **SIGHUP-proof:** `trap '' HUP` in both scripts + `nohup` in `rofi-games`, so closing the Alt+g menu can't kill the game.
 - **Workspace Navigation:** Automatically activates **Workspace 4** upon launch.
 - **Non-Steam launch:** the game is launched directly through the dedicated Proton prefix and ModEngine 2. `SteamAppId`/`SteamGameId` plus `STEAM_COMPAT_*` remain compatibility metadata only; the launcher does not start, wait for, or depend on the native Steam desktop client.
-- **Managed randomizer/QoL profile:** `~/.config/eldenring/config_randomizer_stack.toml` is copied into ModEngine2 only when changed. It keeps the randomizer-generated directory intact while loading RandomizerCrashFix, DelayedModLoader and Map for Goblins exactly once. FasterRevival remains installed but is intentionally omitted after the 2026-11-03 black-screen A/B.
-- **DLL ownership:** `~/.config/eldenring/mod_loader_config.ini` deliberately leaves EldenModLoader's `[loadorder]` empty. CameraFix/Pause are loaded only by DelayedModLoader; Map for Goblins is loaded only as a ModEngine external DLL. FasterRevival is parked. This avoids both duplicate injection and the verified black-screen regression.
-- **MangoHud default:** disabled. `eldenring-launch-inner` writes `user_settings = {}` because MangoHud is the verified 2026-11-03 startup-freeze trigger. For diagnostics only, `ELDENRING_MANGOHUD=1 eldenring-run` restores the per-game `Game/MangoHud.conf` injection; do not make that the default until the present-mode regression is re-tested.
-- **Power Policy:** `asusctl profile set Performance` on launch, restored to Balanced on exit via `EXIT/INT/TERM` trap.
+- **Managed randomizer/QoL profile:** `~/.config/eldenring/config_randomizer_stack.toml` is copied into ModEngine2 only when changed. It keeps the randomizer-generated directory intact while loading `RandomizerCrashFix`, `DelayedModLoader`, `MapForGoblins`, and `TransmogrifyArmor` (`ertransmogrify.dll`) plus mod layers `randomizer`, `better_hud`, and `detailed_desc`. FasterRevival remains installed but is intentionally omitted after the 2026-11-03 black-screen A/B.
+- **DLL ownership:** `~/.config/eldenring/mod_loader_config.ini` deliberately leaves EldenModLoader's `[loadorder]` empty. `CameraFix` and `PauseTheGame` are loaded only by `DelayedModLoader`; `MapForGoblins` and `TransmogrifyArmor` are loaded as ModEngine external DLLs. `FasterRevival` is parked. This avoids both duplicate injection and the verified black-screen regression.
+- **LSFG & MangoHud defaults (updated 2026-11-16):** `eldenring-lsfg` defaults `ENABLE_LSFG=${ENABLE_LSFG:-1}` (selecting `LSFGVK_PROFILE="Elden Ring"` at 2x / 140 FPS target) and `ELDENRING_MANGOHUD=${ELDENRING_MANGOHUD:-1}` (`eldenring-launch-inner` writes `Game/MangoHud.conf` into `user_settings.py`, while `blacklist` keeps `modengine2_launcher.exe` unhooked and `preset=1,2,0` keeps the HUD hidden until `Alt+3`). Pass `ENABLE_LSFG=0` or `ELDENRING_MANGOHUD=0` to disable on demand.
+- **Power Policy (2026-11-27):** outer launcher owns shared game-power.sh transaction; requests Performance and restores the prior profile on cleanup if still unchanged. Inner launcher no longer changes profiles. See ../nonsteam-run.md for verification and limits.
 - **Audio:** follows the system default output (whatever `Alt+Shift+o` / `toggle-audio-sink` selected). The launcher deliberately does NOT force `sink.peace_gaming` — forced routing bypassed the selected device and went silent when the gaming chain sat idle-suspended. `Alt+Shift+o` moves live game streams on switch. Alt+g logs to `/tmp/eldenring-lsfg.log` for diagnosis.
 
 ### Randomizer GUI Launcher (`~/.local/bin/eldenring-randomizer-gui`)
 - Unsets `SteamAppId` and `SteamGameId` to prevent black screen Steam client attachments.
+- Parks `user_settings.py` during execution so MangoHud cannot hook `.NET` Avalonia and trigger `SIGABRT`.
+- Clears any stale `Mod` merge path in `user.config` before startup.
 - Runs `EldenRingRandomizer.exe` inside the calibrated prefix with .NET 8.0 support.
-- Automatically focuses the Randomizer window upon spawn.
+- Automatically focuses the Randomizer window upon spawn and symlinks generated `config_eldenringrandomizer.toml` into ModEngine2 on exit.
 
 ---
 
-## 4. How to Rerandomize Items and Enemies
+## 4. How to Rerandomize Items and Enemies (Once Base Game Restored)
 
-1. Press `Alt + g` and select **`ER Randomizer Config (GUI)`** (or run `eldenring-randomizer-gui` in terminal).
-2. Ensure the game directory points to `Z:\mnt\Games\NonSteamGames\ELDEN RING\Game\eldenring.exe`.
-3. Choose your desired item and enemy settings or randomize seeds.
-4. Click **"Randomize items and enemies"**.
-5. Close the GUI and launch via `Alt + g` -> **`ELDEN RING (Stable / no LSFG)`**. ModEngine 2 loads the newly generated files and the existing QoL DLLs. The separate LSFG 4x entry is experimental.
+1. Press `Alt + g` and select **`ELDEN RING Randomizer (Reroll Seed)`** (or run `eldenring-randomizer-gui` in terminal).
+2. Ensure the game exe points to `Z:\mnt\Games\NonSteamGames\ELDEN RING\Game\eldenring.exe`.
+3. Choose your desired item and enemy settings or keep/change the seed (`1079521189`).
+4. Click **"Run with set seed"** / **"Randomize items and enemies"**.
+5. Close the GUI and launch via `Alt + g` -> **`ELDEN RING (Randomizer + 2x LSFG)`**. ModEngine 2 loads the newly generated files via `config_randomizer_stack.toml` alongside the existing QoL DLLs. (For no-LSFG testing, run `ENABLE_LSFG=0 eldenring-lsfg`.)
 
 ---
 

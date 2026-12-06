@@ -1,0 +1,43 @@
+#!/bin/sh
+# Explicit access to the isolated systemd cloud automount.
+set -eu
+M="$HOME/Cloud/GoogleDrive"
+unit=$(systemd-escape --path --suffix=mount "$M")
+auto=$(systemd-escape --path --suffix=automount "$M")
+case "${1:-status}" in
+    up)
+        systemctl is-active --quiet "$auto" || {
+            echo 'gdrive: automount is not active' >&2
+            exit 1
+        }
+        timeout 30 ls -A -- "$M" >/dev/null
+        systemctl is-active --quiet "$unit" || {
+            echo 'gdrive: mount did not become active' >&2
+            exit 1
+        }
+        printf 'Mounted gdrive at %s\n' "$M"
+        ;;
+    down)
+        if systemctl is-active --quiet "$unit"; then
+            echo 'gdrive: close cloud files and finish transfers first.' >&2
+            sudo systemctl stop "$unit"
+            if systemctl is-active --quiet "$unit"; then
+                echo 'gdrive: still mounted' >&2
+                exit 1
+            fi
+        fi
+        printf 'gdrive: unmounted (automount remains armed)\n'
+        ;;
+    status)
+        if systemctl is-active --quiet "$unit"; then
+            printf 'gdrive: ACTIVE at %s (idle timeout: 120s)\n' "$M"
+        elif systemctl is-active --quiet "$auto"; then
+            printf 'gdrive: IDLE at %s (automount armed)\n' "$M"
+        else
+            printf 'gdrive: automount inactive at %s\n' "$M" >&2
+            exit 1
+        fi
+        ;;
+    path) printf '%s\n' "$M";;
+    *) echo 'usage: gdrive up|down|status|path' >&2; exit 2;;
+esac

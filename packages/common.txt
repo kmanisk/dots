@@ -16,4 +16,5 @@ uv
 jq
 fzf
 age
+tailscale
 w3m

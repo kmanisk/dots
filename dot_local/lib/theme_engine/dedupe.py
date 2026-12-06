@@ -103,11 +103,23 @@ def find_duplicate_groups(themes):
             parent[rb] = ra
         reasons[tuple(sorted((a, b)))] = {"reason": reason, "distance": round(distance, 2)}
 
-    # Exact palette duplicates are duplicates regardless of naming.
+    # Imported color-only schemes preserve the complete authored terminal
+    # identity. A Base16 match alone cannot prove two ANSI palettes equal.
+    def color_only(theme):
+        return "color-only" in (theme.get("source") or {}).get("tags", [])
+
+    def terminal_identity(theme):
+        colors = ((theme.get("apps") or {}).get("alacritty") or {}).get("colors") or {}
+        return tuple(sorted((k, str(v).lower()) for k, v in colors.items()))
+
     exact = defaultdict(list)
     for name, theme in themes.items():
         key = (theme.get("type", "dark"), palette_values(theme))
         if all(key[1]):
+            # Keep the prior legacy dedupe policy unchanged. Color-only
+            # imports are exact duplicates only of equivalent color-only inputs.
+            if color_only(theme):
+                key += ("color-only", terminal_identity(theme))
             exact[key].append(name)
     for group in exact.values():
         if len(group) > 1:
@@ -121,6 +133,8 @@ def find_duplicate_groups(themes):
     # light palette).
     families = defaultdict(list)
     for name in names:
+        if color_only(themes[name]):
+            continue
         families[(themes[name].get("type", "dark"), family_key(name))].append(name)
     for (_, family), group in families.items():
         if not family or len(group) < 2:
@@ -195,8 +209,8 @@ def apply_dedupe(cache_dir, previews_dir, nvim_dir, manifest_path):
 
     payload = {
         "policy": {
-            "exact": "same full Base16 palette and theme type",
-            "near": "same normalized theme family and light/dark mode with mean Base16 RGB distance <= 70",
+            "exact": "same full Base16 palette and theme type; color-only imports also require identical authored terminal colors",
+            "near": "legacy themes only: same normalized family and polarity, mean Base16 RGB distance <= 70",
         },
         "raw_theme_count": len(themes),
         "unique_theme_count": len(themes) - len(duplicates),

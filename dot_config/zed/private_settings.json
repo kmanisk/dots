@@ -3,7 +3,7 @@
     // 1. TYPOGRAPHY & FONTS (All Fonts in One Place)
     // ─────────────────────────────────────────────────────────────────────────────
     // Global Gold Standard Dimensions (Applies to all buffer fonts)
-    "buffer_font_size": 32.0, // <- Adjust once globally for all buffer fonts
+    "buffer_font_size": 24.0, // <- Adjust once globally for all buffer fonts
     "buffer_line_height": {
         "custom": 1.40 // Gold standard line height (clean vertical rhythm for all fonts)
     },
@@ -60,14 +60,14 @@
     // "buffer_font_family": "Lucida Console",             // Windows 95/NT System Console
     // "buffer_font_family": "Courier New",                // Mechanical Typewriter Standard
     // UI Font (Sidebars, Menus, Status Bar, Tabs)
-    "ui_font_family": "Cantarell",
-    "agent_ui_font_size": 27,
+    "ui_font_family": "Iosevka Nerd Font Mono",
+    "agent_ui_font_size": 20,
     // "ui_font_family": "IntoneMono Nerd Font",
     "ui_font_fallbacks": [
         "Cantarell",
         "system-ui"
     ],
-    "ui_font_size": 25.0,
+    "ui_font_size": 22.0,
     "ui_font_weight": 400,
     // Terminal Font
     "terminal": {
@@ -76,7 +76,7 @@
         "font_fallbacks": [
             "monospace"
         ],
-        "font_size": 29.0,
+        "font_size": 22.0,
         "line_height": {
             "custom": 1.0
         },

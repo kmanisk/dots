@@ -11,7 +11,7 @@
 | Component | Status | Notes |
 |---|---|---|
 | **Engine & Graphics** | **WORKING** | Runs on native Vulkan via NVIDIA PRIME offload. |
-| **Resolution & Scaling** | **WORKING** | 1600x1200 4:3 stretched to the 1920x1200 panel via SDL Wayland viewport stretch (`MODE_SCALING=stretch` + `SCALE_TO_DISPLAY=1`, native Wayland). The launcher locks exclusive fullscreen in `cs2_video.txt` on every launch — zero black bars. |
+| **Resolution & Scaling** | **WORKING** | 1600x1200 4:3 stretched to the 1920x1200 panel via SDL Wayland viewport stretch (`MODE_SCALING=stretch` + `SCALE_TO_DISPLAY=1`, native Wayland). The launcher automatically drops Sway scale to 1.0 before launch to eliminate fractional scaling blurriness and restores desktop scale on exit. Locks exclusive fullscreen in `cs2_video.txt` on every launch — zero black bars. |
 | **High Refresh Rate** | **WORKING** | Custom 165Hz modeline runs at 164.85 Hz smoothly. |
 | **Framerate & Latency** | **WORKING** | Averages ~407.6 FPS with 1% lows at ~170.3 FPS (exceeds 165Hz refresh ceiling). |
 | **Audio** | **WORKING** | Low-latency audio streaming via PipeWire/PulseAudio. |

@@ -1,10 +1,24 @@
 # CachyOS & PipeWire Unified Audio Architecture
 
+**2026-12-06 Bluetooth reconnect repair (files deployed; resident activation pending):** Super+Shift+Enter now toggles the selected audio devices' Blocked permission rather than their connection state. Enabling never waits for an offline device; the existing native reconnect service is extended by `~/.local/bin/bt-audio-reconnect.h` to use BlueZ D-Bus property/object changes and selection-file notifications, with serialized asynchronous connects and 2/4/8/12-second retry delays only for selected, paired, trusted, powered, unblocked, disconnected audio devices. No extra permanent process, scanning or new service. An already-connected device, the keyboard, or refused/unselected device is excluded. No audio-routing or pairing changes. The launcher hashes both C sources. Native read-only inventory matched the old list, excluded the Katana, and took 5.15 ms median versus 132.20 ms in the initial paired benchmark; final installed wrapper list 25.29 ms vs 49.54 ms, dry-run 28.19 ms (different samples; not radio connection latency). Compiled with warnings as errors, policy fixture and all four shortcut dry-run cases passed, source/live parity verified. Existing helper PID 1018 remains running the old implementation; explicit activation requires `systemctl --user restart bt-keyboard-reconnect.service`, not a restart of bluetoothd or xremap. Until then enabling falls back to non-waited manual connection attempts. Physical power-cycle and actual retry latency remain unverified. Backup/fixtures: `~/.local/state/bt-reconnect-fix.MV1YTN/`. Roll back the three original source/live files from backup, remove the newly added header/test after verifying they have no other changes, and activate the restored helper only when authorized.
+**2026-12-06 source/live reconciliation:** Captured the existing enabled balanced speaker voicing and matching active runner link in canonical source. Absolute home paths in speaker/runner configurations render through chezmoi templates; this host's rendered bytes were unchanged. Speaker doctor: 20 passes, zero warnings/failures. No routing, service or DSP restart was performed.
+**2026-12-03 audio shortcut query optimization (deployed):** Output cycling reuses one short sink list and lazily collects one detailed sink snapshot, avoiding per-device queries; exact existing mutation, gaming exclusions, Dolby policy sync and sidetone logic preserved. Eleven isolated route selection/notification comparisons passed, including wired, Bluetooth, USB, HDMI and missing devices; ten paired live read-only preparation medians 20.11 -> 14.075 ms. Bluetooth headset profile discovery now queries PipeWire Device objects, and verification queries only the selected card ID. Live scoped/full device property parity verified; discovery median 60.885 -> 14.34 ms (no Bluetooth card connected during measurement). Seven isolated profile/failure cases preserved command effects and polling; no live route or profile mutations performed. Both scripts deployed with source/live hashes and compatibility aliases verified. No Foto/ROGTUI edits, services restarted or new dependency. Physical routing and actual headset switching remain untested. Backups and measurements: ~/.local/state/audio-controls-pass-w16ud6mr/.
+
+**2026-12-03 hardware control follow-up (deployed):** Brave stream mute now skips unrelated MPRIS discovery and reads the stream list once rather than twice, preserving the existing target-selection, mute toggles and OSD behavior. Twelve isolated cases verified exact effects and non-mute command parity; 12 paired read-only live preparation samples gave median 43.71 -> 17.195 ms. Other media commands retain their intentional metadata settling delays. Volume query 8.67 ms, default sink 5.30 ms, night-light property 1.61 ms and saved vibrance read 1.85 ms (five-sample medians); no changes to their working paths. ROGTUI Aura status 120.69 ms, but this is not the brightness-write path; internal optimization not attempted. No live audio mutation, key injection, service restart, Foto change or VM interruption. Actual audible mute and physical shortcut acceptance remain untested. Source/live parity and scoped status verified. Backup and measurements: ~/.local/state/controls-followup-dtp8ea_m/.
+
+**2026-12-03 DSP menu second latency pass (deployed and verified):** The previous menu still collected a full 839 KB PipeWire graph before rendering. New `spk menu-state` reads the configured preset, current physical route and authoritative live WirePlumber preference directly from small sm-settings metadata; missing or ambiguous settings fail closed. Opening/cancel/current-preset selection does not query the full graph; real mutations retain the previous detailed status/route/preference revalidation and existing CLI safeguards. Menu header explicitly reports preference, not verified active processing; external routes lock speaker controls. Ten-sample live median status probe 97.88 -> 19.62 ms. Eight-sample isolated whole-process benchmark 216.99 -> 141.94 ms (bench adapter includes process exit); five-sample native-adapter launch-to-first-buffer median 110.20 -> 78.32 ms, variable samples. Six state and ten menu fixtures passed, syntax and scoped apply dry-run passed. No policy, audio service, preset tuning or shortcut changes. Both optimized scripts deployed and source/live hashes verified; live preference and full graph state readable, audio service PIDs unchanged. Exact two targets and rollback copies: ~/.local/state/dsp-menu-fast-lcwq58hc/.
+
+**2026-12-03 emoji picker and DSP menu latency (deployed):** New on-demand `emoji-picker` uses the existing Foto selector with a static local 3972-row catalog (Unicode emoji-test 18.0: 3963 fully-qualified sequences and nine components, English CLDR release-49 annotations). Display, search and output fields are separate; selection copies only the exact Unicode sequence through wl-copy. Fuzzel is the fallback. Super+Alt+E is registered in the running default Sway mode via IPC and persists in `41-emoji-picker.conf`; existing workspace/media bindings and unrelated blackout-binding drift preserved. Also available in palette and cheatsheet. No network at runtime, no new daemon; newest glyph rendering depends on font coverage. Ten scoped targets applied and verified; scoped chezmoi status empty. Speaker menu uses a single graph parse and combined route/status query (seven-sample median 304.2 -> 75.1 ms, 75.3% lower; excludes UI mapping). Existing five-field summary remains compatible; selected actions revalidate route/profile/preference. Speaker-only routing and tuning unchanged. 33 earlier isolated/read-only checks, native headless Foto search/selection, and end-to-end isolated clipboard copy passed; initial headless Enter timeout resolved by registering a virtual keyboard before launching and typing after mapping. Sway validation zero warnings/failures, zero residency findings, no reload or audio restart. Physical keypress on real desktop remains for user verification. Backups and logs: ~/.local/state/emoji-dsp-SLfwXf/.
+
+**2026-12-03 speaker-only Dolby policy (deployed):** All 13 scoped files match source; WirePlumber restarted with user authorization (PID 1003 -> 9042), preserving PipeWire PID 1000 and speaker runner PID 1001. Native setting `dax.speaker.enabled` is authoritative, persisted as true in WirePlumber sm-settings, with legacy state.conf mirrored by spk on/off. Music preset preserved. Both live on/off tests passed, silent stereo playback verified pw-play -> Dolby_Speaker -> built-in ALSA, and headphone filter disabled. Ordinary external wired, Bluetooth, USB/HDMI and unknown routes are configured to bypass both Dolby filters; 12 mocked route/setting and 12 CLI cases passed, but physical external transitions remain untested. New initial node properties take effect upon subsequent filter recreation. No microphone or Peace gaming tuning change; default microphone remains ghelper-audio. No new daemon or dependency. Recovery: ~/.local/state/speaker-only-dsp-3oa8nwhk/.
+
+**Historical 2026-12-02 wired route verification (superseded):** Wired playback was verified directly linked to ALSA; the previous Bluetooth headphone enhancement policy is superseded by the 2026-12-03 speaker-only policy above.
+
 > Verified update, 2026-10-23: MicStudio now selects physical capture inputs using
 > the existing WirePlumber process. User and model gain are applied before the
 > final limiter, whose output gain remains unity. Earlier descriptions of an
 > exclusive fixed input or post-limiter boosts are historical. See the
-> [audit](../system/workstation-audit-2026-10-23.md) for measurements and rollback.
+> [audit](../archive/audits/workstation-audit-2026-10-23.md) for measurements and rollback.
 
 ## 2026-10-23 input selection and restart verification
 
@@ -67,11 +81,10 @@ flowchart TD
         GAMES["Competitive Games<br/>(CS2, The Finals, PUBG, Apex, ARC Raiders)"] --> PEACE_SINK["sink.peace_gaming<br/>(Peace PUBG EQ + LoudMax Limiter)"]
         APPS["Desktop & Media Apps<br/>(Brave, Discord, Media Players)"] --> SMART_FILTERS["WirePlumber Smart Filters<br/>(dax-speaker-route.lua)"]
         
-        SMART_FILTERS -->|Headphones / Bluetooth| DOLBY_HP["Dolby Headphone Enhancement<br/>(Dialogue EQ + AutoGain + Multiband)"]
+        SMART_FILTERS -->|External output or bypass| ACTIVE_SINK
         SMART_FILTERS -->|Internal Speakers| DOLBY_SPK["Dolby Speaker Correction<br/>(Internal ASUS Speaker Tuning)"]
         
         PEACE_SINK -->|Auto-Route| ACTIVE_SINK
-        DOLBY_HP -->|Auto-Route| ACTIVE_SINK
         DOLBY_SPK -->|Auto-Route| ACTIVE_SINK
         
         ACTIVE_SINK{"Active Hardware Sink<br/>(WirePlumber Dynamic Priority)"}
@@ -218,7 +231,7 @@ Files & Services:
 * [`~/.local/bin/rofi-speaker-dsp`](file:///home/onyx/.local/bin/rofi-speaker-dsp) & [`~/.local/bin/asus-speaker-doctor`](file:///home/onyx/.local/bin/asus-speaker-doctor) (Interactive voicing switcher & diagnostics)
 
 #### 1. Dolby Headphone Enhancement (`effect_input.Dolby_Headphones`)
-Activated automatically whenever Bluetooth (e.g. Soundcore Q20i) or 3.5mm wired headphones are connected:
+Retained legacy chain, disabled for all ordinary playback under the speaker-only policy. Historical processing stages:
 * **Stage 1: Dialogue Clarity**: LSP 16-band Parametric EQ (+2 dB peaking boost centered at 3000 Hz, Q = 1.0) for vocal intelligibility in movies, shows, and podcasts.
 * **Stage 2: AutoGain Leveler**: LSP AutoGain Stereo (Target: −18.0 dBFS, max boost +6.0 dB, threshold −70 dBFS) for broadcast-level consistency across disparate YouTube and media loudness standards.
 * **Stage 3: Headphone Dynamics**: LSP Multiband Stereo Compressor (controlled 2:1 compression, 5 ms attack, 100 ms release) preventing harsh dynamics while keeping audio full and open.
@@ -234,11 +247,11 @@ Powered by `asus-speaker-dsp.service` running a dedicated, low-overhead filter-c
 
 #### 3. Strict Mutual Exclusion Routing (`dax-speaker-route.lua`)
 WirePlumber dynamically monitors physical ALSA jack routes and Bluetooth states:
-* **Headphones / Bluetooth Active**:
-  * `Dolby_Headphones` `filter.smart.disabled = false` (Active target set to current sink).
+* **External or unknown output active (wired, Bluetooth, USB, HDMI)**:
+  * `Dolby_Headphones` `filter.smart.disabled = true` (always bypassed).
   * `Dolby_Speaker` `filter.smart.disabled = true` (Speaker FIR completely bypassed).
 * **Internal Laptop Speakers Active**:
-  * `Dolby_Speaker` `filter.smart.disabled = false` (Targeted directly to `alsa_output.pci-0000_00_1f.3.analog-stereo`).
+  * `Dolby_Speaker` is eligible only with `dax.speaker.enabled=true` and the exact built-in ALSA speaker port.
   * `Dolby_Headphones` `filter.smart.disabled = true` (Headphone processing bypassed).
 * **Competitive Gaming Exemption & Dynamic Tracking**:
   * When any competitive game (`cs2`, `THE FINALS`, `Apex Legends`, `PUBG`, `ARC Raiders`) launches, `gaming-audio-route.lua` routes it directly to `sink.peace_gaming`, entirely bypassing both Dolby filters for absolute zero-latency, unaltered binaural positioning.
@@ -444,17 +457,17 @@ Rather than relying on heavy GNOME or KDE Bluetooth control panels, the system u
   * Consumes 0.0% CPU and zero RAM when closed.
 
 ### B. Bluetooth Control Model (Daemonless, Manual-Only)
-Since 2026-10-19 there are **no custom user Bluetooth audio automation services**: `bt-autoconnect.service` and `bt-auto-trust.service` were stopped, disabled, deleted from disk, and removed from chezmoi. BlueZ block state replaces background audio dialers.
+Historically, from 2026-10-19 until the 2026-12-06 reconnect repair, there were **no custom user Bluetooth audio automation services**: `bt-autoconnect.service` and `bt-auto-trust.service` were stopped, disabled, deleted from disk, and removed from chezmoi. BlueZ block state replaces background audio dialers.
 
-As of 2026-11-02 the Katana S K2 BLE keyboard uses the event-driven `bt-keyboard-reconnect.service` to re-arm connection after extended sleep/wake cycles because BlueZ's native retry window can expire. The resident implementation is native C using `sd-bus`/`sd-event`; the managed source is `~/.local/bin/bt-keyboard-reconnect.c` and the launcher compiles a content-addressed cached binary only when that source changes. Live migration testing measured about 3.5 MiB RSS / 0.4 MiB PSS at idle, verified a forced disconnect was reconnected through the daemon's 2 s backoff, and verified the helper can restore `xremap.service` through user D-Bus when the Katana input node is missed. The keyboard udev rule remains an attachment backstop and `bt-katana` remains a one-shot manual/login fallback. This input-device policy is completely separate from the foreground-only audio-device controls below.
+As of 2026-11-02 the Katana S K2 BLE keyboard uses the event-driven `bt-keyboard-reconnect.service` to re-arm connection after extended sleep/wake cycles because BlueZ's native retry window can expire. The resident implementation is native C using `sd-bus`/`sd-event`; the managed source is `~/.local/bin/bt-keyboard-reconnect.c` and the launcher compiles a content-addressed cached binary only when that source changes. Live migration testing measured about 3.5 MiB RSS / 0.4 MiB PSS at idle, verified a forced disconnect was reconnected through the daemon's 2 s backoff, and verified the helper can restore `xremap.service` through user D-Bus when the Katana input node is missed. The keyboard udev rule remains an attachment backstop and `bt-katana` remains a one-shot manual/login fallback. Keyboard reconnect and audio permission policy remain separate logic; the 2026-12-06 candidate shares the existing native process with the audio reconnect module.
 
 * **`bt-select` (`~/.local/bin/bt-select`)** - manual whiptail picker, audio devices only (input devices such as the Katana S K2 keyboard are never listed):
   * Checked devices are unblocked, then any disconnected selections are dialed concurrently with plain `bluetoothctl connect`. The script deliberately does not wrap BlueZ `Connect()` in an external `timeout`: killing `bluetoothctl` while the controller page is still active can leave a pending HCI connection and make the next attempt fail with `br-connection-busy` until the controller timeout expires.
   * Unchecked devices are blocked and disconnected before new dials begin.
   * The checked set is written to `~/.config/bt-autoconnect/selection.txt` (one MAC per line). If exactly one selected device is connected after the parallel dial phase, it becomes the default sink and existing streams are moved to it; when multiple selected sinks are live, the current default is left unchanged.
 * **`bt-refuse-toggle` (`~/.local/bin/bt-refuse-toggle`)** - foreground selection toggle, bound to `$mod + Shift + Return` (section 13):
-  * All selected devices blocked -> unblock all and launch non-killed background `bluetoothctl connect` attempts (auto-connect ON).
-  * Otherwise -> block + disconnect the whole selection (auto-connect OFF).
+  * All selected devices blocked -> unblock all (auto-connect ON); the updated native worker dials when available, or the transitional fallback launches non-waited manual attempts until activation.
+  * Otherwise -> block the whole selection (auto-connect OFF); BlueZ disconnects blocked devices, without an extra synchronous Disconnect call.
   * Helper modes: `--list`, `--selected`, `--dry-run`. Missing selection file = all paired audio devices; present but empty = nothing is toggled.
 * **Retired scripts (kept on disk, not installed as services, no references found in sway, systemd, fish, zsh, udev, or autostart configs)**:
   * `bt-autoconnect` and `bt-auto-trust` - former D-Bus dialers whose services were deleted because they fought manual control.
@@ -479,7 +492,7 @@ As of 2026-11-02 the Katana S K2 BLE keyboard uses the event-driven `bt-keyboard
   * One-shot script to inspect or switch active PulseAudio card profiles.
 
 ### C. A2DP Stability - Applied and Pending Changes (2026-10-20)
-Full session log: [`2026-10-20_BLUETOOTH_AUDIO_STUTTER.md`](file:///home/onyx/docs/audio/2026-10-20_BLUETOOTH_AUDIO_STUTTER.md)
+Full session log: [`2026-10-20_BLUETOOTH_AUDIO_STUTTER.md`](2026-10-20_BLUETOOTH_AUDIO_STUTTER.md)
 
 | Status | Change | Detail |
 | :--- | :--- | :--- |
@@ -499,10 +512,10 @@ Context: the RTL8852CE is a WiFi/Bluetooth combo sharing one 2.4 GHz front end. 
 | **`micstudio`** | `~/.local/bin/micstudio` | `micstudio`<br/>`micstudio voice "<name>"`<br/>`micstudio gain <dB>`<br/>`micstudio noise <dB>` | Native compiled Rust Ratatui TUI & CLI (`~/micstudio`). Controls 27 presets across 5 categories (DPDFNet attenuation 0–48 dB), 7 live audio controls, interactive DSP stage pipeline graph, parameter breakdown with units, peak & clip indicator, per-preset factory reset (`r`) & all-preset baseline reset (`R`), live write (`w`), hot-reload (`F5`/`Ctrl+R`), and real-time audio spectrograph (dual fullscreen `m`/`M`/`s`, embedded `g`/`G`, sidetone `v`). |
 | **`mic`** | `~/.local/bin/mic` | `mic clean`<br/>`mic fx`<br/>`mic voice "Darth Vader"`<br/>`mic status`<br/>`mic doctor` | High-level CLI wrapper for `micstudio`. Zero background daemons. |
 | **`spk`** | `~/.local/bin/spk` | `spk apply dynamic`<br/>`spk apply music`<br/>`spk apply custom`<br/>`spk status` | ASUS TUF DAX3 Dolby Speaker DSP profile switcher and state manager. |
-| **`rofi-speaker-dsp`** | `~/.local/bin/rofi-speaker-dsp` | Executed via hotkey | Interactive Rofi menu for live DAX3 speaker DSP voicing switching. |
+| **`rofi-speaker-dsp`** | `~/.local/bin/rofi-speaker-dsp` | Executed via hotkey | Route-aware Foto menu for DAX3 speaker DSP voicing switching. |
 | **`asus-speaker-doctor`** | `~/.local/bin/asus-speaker-doctor` | `asus-speaker-doctor` | Deep diagnostics for ALC256 DMI hardware detection, convolver nodes, and WirePlumber bindings. |
 | **`audio`** | `~/.local/bin/audio` | `audio status`<br/>`audio doctor`<br/>`audio rollback` | Unified audio system status, 11-point health check, and backup snapshot rollback. |
-| **`volume-notify`** | `~/.local/bin/volume-notify` | `volume-notify up`<br/>`volume-notify down`<br/>`volume-notify mute` | On-screen display (OSD) feedback for volume and mute events with visual progress bar. |
+| **`volume-notify`** | `~/.local/bin/volume-notify` | `volume-notify up`<br/>`volume-notify down`<br/>`volume-notify mute` | Original immediate PipeWire `wpctl` ±5% volume adjustment (max 100%), sink recovery and stacked OSD. **Mute is immediate.** The experimental 160 ms ramp was reverted on 2026-11-10. |
 
 ---
 

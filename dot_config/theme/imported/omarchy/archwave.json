@@ -195,7 +195,7 @@
       "warning": "#f9f871"
     }
   },
-  "display_name": "Archwave",
+  "display_name": "Archwave - Vaporwave Theme for",
   "name": "archwave",
   "palette": {
     "accent": "#ff6ec7",
@@ -242,10 +242,9 @@
     "author": "davidguttman",
     "branch": "main",
     "commit": "b3e6b814989dc5dd58b25bc4c73667b4827bcb4c",
-    "imported_at": "2026-11-01T01:58:52.305094",
+    "imported_at": "2026-11-02T23:23:12.543610",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/davidguttman/archwave"
   },
   "type": "dark"

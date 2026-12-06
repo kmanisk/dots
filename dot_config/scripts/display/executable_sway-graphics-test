@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Explicit isolated VT test, never reloads or replaces the primary compositor.
+set -euo pipefail
+config="${XDG_CONFIG_HOME:-$HOME/.config}/sway/testing/graphics-test.conf"
+usage(){
+    printf '%s
+' 'Usage: sway-graphics-test hardware|software vulkan|gles2' '       sway-graphics-test --check' 'Run from a separately logged-in physical VT (Ctrl+Alt+F2), not a terminal inside Sway.' 'Super+Enter: Wayland cube; Super+Shift+Enter: X11 cube; Super+f: fullscreen.' 'Super+1/2/3: render budget ms; Super+4: off; Super+q: close; Super+Shift+e: exit.'
+}
+case "${1:-}" in
+    --check) exec env WLR_BACKENDS=headless WLR_RENDERER=pixman sway -C -c "$config";;
+    --help|-h|'') usage; exit 0;;
+esac
+[[ $# == 2 ]] || { usage >&2;exit 2; }
+case "$1" in hardware|software) cursor="$1";; *) usage >&2;exit 2;; esac
+case "$2" in vulkan|gles2) renderer="$2";; *) usage >&2;exit 2;; esac
+vt=$(tty 2>/dev/null || :)
+[[ "$vt" =~ ^/dev/tty[2-6]$ && -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" && -z "${SWAYSOCK:-}" ]] || { echo 'Refusing: start only from a separate physical text VT, not the running Sway session.' >&2;exit 2; }
+[[ -n "${XDG_SESSION_ID:-}" ]] && [[ $(loginctl show-session "$XDG_SESSION_ID" -p Active --value) == yes ]] || { echo 'Refusing: no active logind VT session.' >&2;exit 2; }
+[[ -r "$config" ]] || exit 2
+card=$(readlink -e /dev/dri/by-path/pci-0000:01:00.0-card)
+[[ -c "$card" && $(cat "/sys/class/drm/${card##*/}/device/vendor") == 0x10de ]] || { echo 'NVIDIA DRM card not found.' >&2;exit 2; }
+connected=0
+for status in /sys/class/drm/"${card##*/}"-eDP-*/status;do
+    [[ -r "$status" && $(cat "$status") == connected ]] && connected=1
+done
+((connected)) || { echo 'NVIDIA must own the internal panel for this test.' >&2;exit 2; }
+umask 077
+dir="$HOME/.local/state/sway-graphics-test"
+mkdir -p "$dir"
+log=$(mktemp "$dir/$cursor-$renderer-XXXXXX.log")
+unset WLR_NO_HARDWARE_CURSORS WLR_SCENE_DISABLE_DIRECT_SCANOUT WLR_BACKENDS WLR_RENDER_DRM_DEVICE
+[[ "$cursor" != software ]] || export WLR_NO_HARDWARE_CURSORS=1
+export WLR_RENDERER="$renderer" WLR_DRM_DEVICES="$card" SWAY_UNSUPPORTED_GPU=true
+printf 'Test session: %s / %s. Log: %s
+' "$cursor" "$renderer" "$log"
+printf 'Exit with Super+Shift+e; return to your primary session with Ctrl+Alt+F1.
+'
+sway -d -c "$config" >"$log" 2>&1

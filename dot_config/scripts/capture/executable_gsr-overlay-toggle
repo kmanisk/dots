@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Existing overlay IPC; cold launch inherits the compositor's session environment.
+set -euo pipefail
+if /usr/bin/gsr-ui-cli status >/dev/null 2>&1; then
+    exec /usr/bin/gsr-ui-cli toggle-show
+fi
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+sock="${SWAYSOCK:-}"
+if [[ ! -S "$sock" || ! -O "$sock" ]]; then
+    shopt -s nullglob
+    sockets=("$runtime"/sway-ipc."$(id -u)".*.sock)
+    [[ ${#sockets[@]} -eq 1 && -S "${sockets[0]}" && -O "${sockets[0]}" ]] || exit 1
+    sock="${sockets[0]}"
+fi
+exec /usr/bin/swaymsg -s "$sock" exec --no-startup-id /usr/bin/gsr-ui launch-show

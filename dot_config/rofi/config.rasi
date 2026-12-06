@@ -1,7 +1,7 @@
 configuration {
     sort:           true;
     sorting-method: "fzf";
-    matching:       "fuzzy";
+    matching:       "normal";
     show-icons:     false;
 }
 

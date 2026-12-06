@@ -102,6 +102,8 @@ return {
         telescope.load_extension("live_grep_args")
         pcall(telescope.load_extension, "fzf")
         telescope.load_extension("undo")
+        -- Restore the inherited Space p t native terminal picker.
+        telescope.load_extension("terms")
     end,
     cond = function()
         return not vim.g.vscode -- Exclude this plugin in VSCode

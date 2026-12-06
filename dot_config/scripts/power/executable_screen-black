@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# screen-black: Instant DPMS toggle for overnight sleep audio & background tasks
+# - Win+Alt+L toggles screen OFF / ON instantly.
+# - Inhibits idle, sleep, and lid-close suspension (HandleLidSwitch blocked).
+# - Pauses swayidle so no auto-lock or timeout can turn display back on.
+# - Audio and background agents continue running indefinitely with lid closed.
+# ==============================================================================
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:/usr/bin:/bin:$PATH"
+
+# Resolve Wayland / Sway environment
+if [ -z "${SWAYSOCK:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    while IFS='=' read -r k v; do
+        case "$k" in
+            SWAYSOCK|WAYLAND_DISPLAY|DISPLAY|XDG_CURRENT_DESKTOP)
+                [ -n "$v" ] && export "$k"="$v"
+                ;;
+        esac
+    done < <(systemctl --user show-environment 2>/dev/null || true)
+fi
+
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+STATE_FILE="$RUNTIME/screen-black.state"
+UNIT="screen-black-inhibitor.service"
+ACTION="${1:-toggle}"
+
+# Serialize with the lid handler and keep-awake profile changes.
+exec 9>"$RUNTIME/screen-black.lock"
+flock -n 9 || exit 0
+
+power() {
+    swaymsg -r "output * power $1" | jq -e 'type == "array" and length > 0 and all(.[]; .success == true)' >/dev/null
+}
+
+is_inhibited() {
+    local pid
+    pid=$(systemctl --user show "$UNIT" -p MainPID --value) || return 1
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+    systemd-inhibit --list --no-pager --no-legend |
+        awk -v pid="$pid" '$1 == "screen-black" && $4 == pid && $NF == "block" && $6 ~ /(^|:)sleep(:|$)/ && $6 ~ /(^|:)idle(:|$)/ && $6 ~ /(^|:)handle-lid-switch(:|$)/ { found=1 } END { exit !found }'
+}
+
+resume_idle() {
+    pkill -CONT -u "$UID" -x swayidle 2>/dev/null || true
+}
+
+restore() {
+    # Keep the recovery marker until the compositor accepts power-on.
+    power on || return 1
+    rm -f "$STATE_FILE"
+    resume_idle
+    "$HOME/.local/bin/screen-undim" >/dev/null 2>&1 || true
+    if ! systemctl --user stop "$UNIT" 2>/dev/null; then
+        ! is_inhibited
+    fi
+}
+
+blank() {
+    # Publish intent before cancelling deferred idle work.
+    touch "$STATE_FILE"
+    if ! "$HOME/.local/bin/media-idle-action" cancel; then
+        restore || true
+        return 1
+    fi
+
+    # Establish the inhibitor before powering off; do not leave an
+    # apparently blank but suspendable laptop after a failed start.
+    if ! is_inhibited; then
+        if ! systemctl --user stop "$UNIT" 2>/dev/null &&
+           systemctl --user is-active --quiet "$UNIT"; then
+            restore || true
+            return 1
+        fi
+        if ! systemd-run --user --quiet --collect --unit=screen-black-inhibitor \
+            --property=Type=exec \
+            systemd-inhibit --what=idle:sleep:handle-lid-switch \
+            --who=screen-black --why="Manual display blackout" --mode=block \
+            sleep infinity; then
+            restore || true
+            return 1
+        fi
+        local attempt
+        for ((attempt=0; attempt<20; attempt++)); do
+            is_inhibited && break
+            sleep 0.05
+        done
+    fi
+    if ! is_inhibited; then
+        restore || true
+        return 1
+    fi
+
+    pkill -STOP -u "$UID" -x swayidle 2>/dev/null || true
+    if ! power off; then
+        restore || true
+        return 1
+    fi
+}
+
+case "$ACTION" in
+    toggle)
+        if [[ -f "$STATE_FILE" ]]; then
+            restore
+        else
+            outputs=$(swaymsg -r -t get_outputs)
+            # Distinguish automatic idle blanking from manual blackout.
+            powered=$(jq -er '[.[] | select(.active)] |
+                if length == 0 then error("no active output")
+                else any(.[]; (if has("power") then .power else .dpms end) == true) | tostring end' <<<"$outputs")
+            if [[ "$powered" == false ]]; then
+                restore
+            else
+                blank
+            fi
+        fi
+        ;;
+    on) restore ;;
+    off)
+        if [[ ! -f "$STATE_FILE" ]] || ! is_inhibited; then
+            blank
+        else
+            power off
+        fi
+        ;;
+    status)
+        if [[ -f "$STATE_FILE" ]]; then
+            if is_inhibited; then
+                echo "Manual blackout active"
+            else
+                echo "Manual blackout state inconsistent (inhibitor missing)" >&2
+                exit 1
+            fi
+        elif is_inhibited; then
+            echo "Manual blackout inactive (stale inhibitor)" >&2
+            exit 1
+        else
+            echo "Manual blackout inactive"
+        fi
+        ;;
+    *) echo "Usage: screen-black [toggle|on|off|status]" >&2; exit 2 ;;
+esac

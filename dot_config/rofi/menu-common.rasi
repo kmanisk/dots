@@ -1,0 +1,123 @@
+/** Compact shared general menu layout, visually aligned with Fuzzel. */
+@import "~/.config/rofi/system.rasi"
+
+* {
+    font:                "Iosevka Nerd Font Mono 13";
+}
+
+configuration {
+    show-icons: false;
+    sort: true;
+    sorting-method: "fzf";
+    matching: "normal";
+    fixed-num-lines: false;
+}
+
+
+window {
+    background-color:    @background;
+    text-color:          @foreground;
+    border:              1px;
+    border-color:        @border-focus;
+    border-radius:       0px;
+    width:               420px;
+    location:            center;
+    anchor:              center;
+    padding:             4px;
+}
+
+mainbox {
+    background-color:    transparent;
+    children:            [ inputbar, message, listview ];
+    spacing:             2px;
+}
+
+inputbar {
+    background-color:    @background;
+    text-color:          @foreground;
+    border:              0px;
+    border-radius:       0px;
+    padding:             3px 5px;
+    children:            [ prompt, entry ];
+    spacing:             6px;
+}
+
+prompt {
+    background-color:    transparent;
+    text-color:          @accent;
+    font:                "Iosevka Nerd Font Mono 13";
+}
+
+entry {
+    background-color:    transparent;
+    text-color:          @foreground;
+    placeholder:         "Search actions...";
+    placeholder-color:   @foreground-alt;
+    font:                "Iosevka Nerd Font Mono 13";
+}
+
+message {
+    background-color:    transparent;
+    text-color:          @foreground;
+    border:              0px;
+    border-radius:       0px;
+    padding:             2px 4px;
+}
+
+textbox {
+    background-color:    transparent;
+    text-color:          @foreground;
+    font:                "Iosevka Nerd Font Mono 10";
+}
+
+listview {
+    background-color:    transparent;
+    columns:             1;
+    lines:               10;
+    spacing:             0px;
+    cycle:               true;
+    dynamic:             true;
+    fixed-height:        false;
+    layout:              vertical;
+    scrollbar:           false;
+    border:              0px;
+    border-radius:       0px;
+    padding:             0px;
+}
+
+element {
+    orientation:         horizontal;
+    background-color:    transparent;
+    text-color:          @foreground;
+    padding:             2px 5px;
+    border-radius:       0px;
+    border:              0px;
+    children:            [ element-text ];
+}
+
+element selected {
+    background-color:    @background-alt;
+    text-color:          @foreground;
+    border:              0px;
+    border-radius:       0px;
+}
+
+element-text {
+    background-color:    transparent;
+    text-color:          inherit;
+    font:                "Iosevka Nerd Font Mono 13";
+    highlight:           bold;
+    vertical-align:      0.5;
+}
+
+scrollbar {
+    background-color:    @background-alt;
+    handle-color:        @accent;
+    handle-width:        3px;
+    border-radius:       0px;
+    padding:             0px;
+}
+
+element active { text-color: @accent-bright; }
+element urgent { text-color: @urgent; }
+element-icon { size: 1em; background-color: transparent; margin: 0px 6px 0px 0px; }

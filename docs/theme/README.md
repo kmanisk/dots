@@ -1,5 +1,7 @@
 # Unified Theme Engine Architecture & System Documentation
 
+**Current workstation (2026-12-02):** Sway/Wayland, Fish, Foot and patched Foto are the active desktop stack. Alacritty/Kitty profiles remain authored theme inputs and compatibility targets, not proof those binaries are installed. Fuzzel/Rofi/GTK presentation notes refer to fallback or historical paths unless explicitly stated.
+
 > **Target Machine:** CachyOS rolling (BORE/EEVDF, x86-64-v3) · Sway / Wayland (with i3/X11 compatibility) · Fish / Zsh · Alacritty / Kitty · Zed  
 > **Philosophy:** Zero resident theming daemons, transactional compilation, palette-faithful normalization, ordered live reload, conservative deduplication, ephemeral import sandboxes, and strict disk/memory discipline.
 
@@ -8,6 +10,12 @@
 ### Curated solid-color palette collection (2026-11-07)
 
 Twelve additional popular/familiar Base16 palette variants were imported as standalone **custom** themes; no wallpaper files are needed or downloaded. They use `assets.background_mode="solid"`, which deliberately bypasses the normal wallpaper-donor resolution and uses the theme's own Sway solid background. The new catalog has **339** visible picker themes; the 2026-11-01 counts below are retained as historical baseline measurements. See [`curated-solid-palettes.md`](curated-solid-palettes.md) for the exact IDs, upstream revision, tests, and removal procedure.
+
+---
+
+### Color-matched local artistic wallpapers (2026-11-27)
+
+The unified local wallpaper matcher profiles all eligible existing images and adds up to ten color-compatible choices per theme, retaining original owned wallpapers and explicit solid opt-outs. No runtime profiling, network access for shared matching, or new services. See [wallpaper-library.md](wallpaper-library.md#unified-color-matched-stack-2026-11-28).
 
 ---
 
@@ -79,7 +87,7 @@ ATOMIC PROMOTION (os.replace)
 ```
 
 `theme-sync` uses deterministic JSON ordering plus atomic write-if-changed semantics. It prunes generated cache/preview/NvChad artifacts whose source themes disappeared, preserves hand-written Neovim themes, and runs the conservative duplicate policy before exposing the picker catalog. `~/.cache/theme/dedup.json` records every suppressed entry and its canonical survivor.
-It also emits `~/.cache/theme/picker-index.json`, a compact 327-entry row index containing only theme ID, swatches, and search metadata. Normal `rofi-theme` startup reads this single file and the active palette; it does not perform source freshness scans or automatic full sync. Missing cache remains a recovery case, while imports/deletes synchronize explicitly and Ctrl+R remains the user-requested refresh path.
+It also emits `~/.cache/theme/picker-index.json`, a compact row index containing only theme ID, swatches, and search metadata (339 entries verified on 2026-11-26). Normal `rofi-theme` startup reads this index and the active name; it does not parse the active palette, scan source/cache directories, or perform a full sync. The 740px, 14-row menu includes circular authored swatches, dark/light polarity, an active marker, and a theme count. The picker request token is checked inside the mutation lock, and visible desktop updates precede Neovim RPC without weakening transaction ordering. Missing cache remains a recovery case, while imports/deletes synchronize explicitly and Ctrl+R remains the user-requested refresh path.
 
 ---
 
@@ -240,9 +248,7 @@ When an author distributes a theme without a master `colors.toml`, the engine ex
 
 The persistent wallpaper root is `~/.local/share/theme/wallpapers/`: shared matched assets live under `assets/`, repository-authored Omarchy backgrounds live under `upstream/<theme>/`, and `manifest.json` records provenance plus shared-library mappings. The former `~/.cache/theme/wallpapers/` tree is no longer active.
 
-Wallpaper source precedence is repository- and semantic-scoped. Repository-backed Omarchy themes (community imports plus official built-ins that point at GitHub) use **only images shipped by their own theme scope**. For standalone repositories that is normally the repository's `backgrounds/`/`wallpapers/` directory; for shared monorepos such as `omacom/omarchy`, discovery version 3 restricts the set to the canonical root declared by that built-in theme (for example `themes/everforest/backgrounds/`), never sibling theme directories. Non-Omarchy palettes never use the global Wallhaven mapping at runtime. `theme_engine.wallpaper_policy` resolves exact normalized name/display matches and explicit aliases from `~/.config/theme/wallpaper-aliases.json` first; if neither exists, `~/.config/theme/wallpaper-preferences.json` classifies the palette into artistic oil/illustration, light artistic, natural art, terminal technical, blueprint technical, or synth technical and chooses only from a curated Omarchy donor pool. Donor ranking keeps light/dark polarity, scores actual theme palette colors, and uses the configured artistic preference only as a ranking bias. The selected palette/theme never changes; only wallpaper ownership is borrowed. Import/update preserves every relevant deterministic repository image it discovers with no numeric count cap. If first use finds the resolved Omarchy repository uncached, or finds a legacy manifest without repository discovery version 3, `theme-set` starts one detached `theme-wallpaper hydrate <theme>` job; network I/O stays outside the theme-switch critical path. Legacy five-item caches are re-discovered from a blobless Git tree, existing matching files are reused, and only newly discovered backgrounds are downloaded. A completed wallpaper is applied only if that theme is still active. Solid `Sway` background remains the permanent fallback only when no usable donor exists.
-
-`theme-wallpaper-library` remains an explicit one-shot maintenance/audit command for the historical shared matched pool. Its 327-theme Wallhaven mapping and 63 local assets can remain in `manifest.json`/`assets/` for provenance and experiments, but neither `theme-set` nor `theme-wallpaper` reads those mappings as a runtime wallpaper source.
+Repository-backed themes retain their own scoped backgrounds first. All eligible themes can also reuse up to ten existing images that pass the offline color matcher. No alias or semantic donor collections are borrowed. The old Wallhaven mappings are historical; individually vetted assets can qualify through their pixel profiles. Venice's originals are exclusive. Explicit solid-only palettes opt out. Own repository hydration remains nonblocking and on demand; shared matching uses only the prebuilt local index. Existing imports, theme-sync and wallpaper fetch/refresh automatically refresh the local index only when its inputs change; no manual rebuild is needed.
 
 Automated shared-library selection remains conservative about generative-AI provenance: General/SFW results only, at least 1920x1200, 16:9 or 16:10, favorites-first, explicit `AI art` search exclusion, metadata rejection for known AI tags/source domains, and an upload cutoff before 2022-01-01. Repository-authored Omarchy images are trusted as part of the selected upstream theme repository rather than replaced by unrelated palette matches.
 
@@ -269,12 +275,12 @@ theme-set drac
 theme-set tokyonight
 theme-set forest-green
 
-# Launch the interactive Rofi theme picker (Native Script Mode)
+# Launch the interactive theme picker (patched Foto; --gtk / --rofi for fallbacks)
 # Menu rows come from ~/.cache/theme/picker-index.json, so normal open never scans sources or reparses 327 JSON files.
 # Enter closes immediately and queues the validated theme-set transaction; Ctrl+R is the explicit cache refresh.
 rofi-theme                          # Keys: Enter (Apply), Ctrl+D (Delete), Ctrl+R (Sync), Ctrl+I (Info)
 
-Launcher UI outside the theme picker remains source-owned as well. The Alt+g Fuzzel game menu in `~/.local/bin/rofi-games` uses descriptive labels only; its Elden Ring row currently advertises the verified `LSFG 2x (stable)` profile and dispatches to `eldenring-lsfg`. Similarly, the `Caps + w` process killer menu in `~/.local/bin/rofi-pkill` uses native Wayland Fuzzel dmenu mode styled with the active theme border and Papirus icons, displaying clean single-line entries (`Application Name — Window Title`) with zero metric or divider bloat.
+Launcher UI outside the theme picker remains source-owned as well. The Alt+g Foto game menu in `~/.local/bin/rofi-games` uses descriptive labels only; its Elden Ring row currently advertises the verified `LSFG 2x (stable)` profile and dispatches to `eldenring-lsfg`. Similarly, the `Caps + w` process killer menu in `~/.local/bin/rofi-pkill` uses native Wayland Fuzzel dmenu mode styled with the active theme border and Papirus icons, displaying clean single-line entries (`Application Name — Window Title`) with zero metric or divider bloat.
 
 # List themes (clean output for scripts and piping)
 theme-ls                            # Print all theme names (1 per line)
@@ -308,12 +314,13 @@ theme-wallpaper list japan-night
 # Select a specific local slot from the theme's full discovered repository set
 theme-wallpaper set 2 japan-night
 
-# Historical shared-library maintenance/audit only; not used by runtime switching
+# Historical source-library maintenance/audit (old theme mappings not used)
 theme-wallpaper-library plan
 theme-wallpaper-library status
 theme-wallpaper-library audit
 
-# Inspect a non-Omarchy palette donor mapping
+# Inspect the unified local color index and a theme’s choices
+theme-wallpaper-match
 theme-wallpaper list gruvchad
 ```
 

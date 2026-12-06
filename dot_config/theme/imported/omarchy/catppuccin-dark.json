@@ -19,7 +19,8 @@
       "backgrounds/2-clearing.png",
       "backgrounds/3-galaxy-waves.jpg",
       "backgrounds/4-dark-waves.jpg",
-      "backgrounds/5-hollow-knight.jpg"
+      "backgrounds/5-hollow-knight.jpg",
+      "backgrounds/6-purpled-night.jpg"
     ]
   },
   "authored": {
@@ -193,7 +194,7 @@
       "warning": "#f9e2af"
     }
   },
-  "display_name": "Catppuccin Mocha Dark",
+  "display_name": "Cattpuccin-mocha Dark",
   "name": "catppuccin-dark",
   "palette": {
     "accent": "#89b4fa",
@@ -239,10 +240,9 @@
     "author": "Luquatic",
     "branch": "master",
     "commit": "54b98a5c7302783298df05238ab55f312ec327ea",
-    "imported_at": "2026-11-01T01:59:23.152120",
+    "imported_at": "2026-11-02T23:28:14.661241",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/Luquatic/omarchy-catppuccin-dark"
   },
   "type": "dark"

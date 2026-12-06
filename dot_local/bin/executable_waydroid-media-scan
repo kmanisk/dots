@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# On-demand MediaStore scanner for Waydroid shared media (no daemon or polling).
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+
+MEDIA_SOURCE="/mnt/Games/Other/Media"
+WIN_PICTURES="/mnt/windows/Users/Administrator/Pictures"
+WIN_VIDEOS="/mnt/windows/Users/Administrator/Videos"
+WIN_MOVIES="/mnt/windows/Movies"
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$UID}"
+STAMP="$RUNTIME/waydroid-media-scan.stamp"
+LOCK="$RUNTIME/waydroid-media-scan.lock"
+
+usage() {
+    echo "Usage: $(basename "$0") [--changed | --all | HOST_PATH...]"
+}
+
+guest_running_and_mounted() {
+    systemctl is-active -q waydroid-container.service 2>/dev/null || return 1
+    [[ "$(timeout 4s sudo -n waydroid shell -- stat -c %g /mnt/pass_through/0/emulated/0/Shared 2>/dev/null || true)" == "1023" ]]
+}
+
+to_guest_path() {
+    local real="$1" rel
+    case "$real" in
+        "$MEDIA_SOURCE")
+            printf '/storage/emulated/0/Shared\n'
+            ;;
+        "$MEDIA_SOURCE"/*)
+            rel="${real#"$MEDIA_SOURCE"/}"
+            printf '/storage/emulated/0/Shared/%s\n' "$rel"
+            ;;
+        "$WIN_PICTURES")
+            printf '/storage/emulated/0/Shared/Windows/Pictures\n'
+            ;;
+        "$WIN_PICTURES"/*)
+            rel="${real#"$WIN_PICTURES"/}"
+            printf '/storage/emulated/0/Shared/Windows/Pictures/%s\n' "$rel"
+            ;;
+        "$WIN_VIDEOS")
+            printf '/storage/emulated/0/Shared/Windows/Videos\n'
+            ;;
+        "$WIN_VIDEOS"/*)
+            rel="${real#"$WIN_VIDEOS"/}"
+            printf '/storage/emulated/0/Shared/Windows/Videos/%s\n' "$rel"
+            ;;
+        "$WIN_MOVIES")
+            printf '/storage/emulated/0/Shared/Windows/Movies\n'
+            ;;
+        "$WIN_MOVIES"/*)
+            rel="${real#"$WIN_MOVIES"/}"
+            printf '/storage/emulated/0/Shared/Windows/Movies/%s\n' "$rel"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+scan_guest_path() {
+    local guest_path="$1" out
+    out="$(timeout 150s sudo -n waydroid shell -- content call --uri content://media --method scan_file --arg "$guest_path" 2>&1)" || return 1
+    [[ "$out" == *'Result: Bundle['* && "$out" != *Exception* ]]
+}
+
+collect_changed_paths() {
+    python3 - "$STAMP" "$MEDIA_SOURCE" "$WIN_PICTURES" "$WIN_VIDEOS" "$WIN_MOVIES" <<'PY'
+import os
+import sys
+
+stamp_path = sys.argv[1]
+media_root = sys.argv[2]
+win_roots = sys.argv[3:]
+
+try:
+    since = os.stat(stamp_path).st_mtime
+except FileNotFoundError:
+    since = 0.0
+
+targets = []
+
+def scan_tree(root):
+    if not os.path.isdir(root) or os.path.islink(root):
+        return
+    try:
+        if os.stat(root).st_mtime > since:
+            # Capture newly created/modified directories without double-scanning.
+            pass
+    except OSError:
+        return
+    for cur, dirs, files in os.walk(root):
+        # Skip hidden dot-dirs and Windows placeholder dir at Media/Windows
+        dirs[:] = [
+            d for d in dirs
+            if not d.startswith(".") and not (cur == media_root and d == "Windows")
+        ]
+        try:
+            st = os.stat(cur)
+        except OSError:
+            continue
+        if st.st_mtime > since:
+            targets.append(cur)
+            dirs[:] = []
+            continue
+        for f in files:
+            if f.startswith("."):
+                continue
+            fp = os.path.join(cur, f)
+            try:
+                if os.stat(fp).st_mtime > since:
+                    targets.append(fp)
+            except OSError:
+                pass
+
+for entry in sorted(os.listdir(media_root)) if os.path.isdir(media_root) else []:
+    if entry.startswith(".") or entry == "Windows":
+        continue
+    scan_tree(os.path.join(media_root, entry))
+
+for w in win_roots:
+    if os.path.ismount(os.path.dirname(w)) or os.path.isdir(w):
+        scan_tree(w)
+
+# Collapse descendants if an ancestor directory is already queued.
+targets = sorted(set(targets))
+pruned = []
+for t in targets:
+    if any(t == p or t.startswith(p + "/") for p in pruned):
+        continue
+    pruned.append(t)
+
+for p in pruned:
+    print(p)
+PY
+}
+
+mode="paths"
+if [[ $# -eq 0 ]]; then
+    mode="all"
+elif [[ "$1" == "--help" || "$1" == "-h" ]]; then
+    usage
+    exit 0
+elif [[ "$1" == "--changed" ]]; then
+    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+    mode="changed"
+elif [[ "$1" == "--all" ]]; then
+    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+    mode="all"
+fi
+
+# Exit cleanly when Waydroid is stopped or Shared is not yet mounted.
+guest_running_and_mounted || exit 0
+
+exec 8>"$LOCK"
+flock -w 30 8 || exit 1
+
+case "$mode" in
+    all)
+        "$HOME/.local/bin/waydroid-media-permissions" >/dev/null || true
+        scan_guest_path "/storage/emulated/0/Shared"
+        touch "$STAMP"
+        ;;
+    changed)
+        mapfile -t changed < <(collect_changed_paths)
+        [[ ${#changed[@]} -gt 0 ]] || exit 0
+        "$HOME/.local/bin/waydroid-media-permissions" >/dev/null || true
+        for hp in "${changed[@]}"; do
+            gp="$(to_guest_path "$hp" 2>/dev/null)" || continue
+            scan_guest_path "$gp"
+        done
+        touch "$STAMP"
+        ;;
+    paths)
+        "$HOME/.local/bin/waydroid-media-permissions" >/dev/null || true
+        for raw in "$@"; do
+            real="$(realpath -e "$raw" 2>/dev/null)" || continue
+            gp="$(to_guest_path "$real" 2>/dev/null)" || {
+                echo "Skipping path outside approved Waydroid shared media: $raw" >&2
+                continue
+            }
+            scan_guest_path "$gp"
+        done
+        ;;
+esac

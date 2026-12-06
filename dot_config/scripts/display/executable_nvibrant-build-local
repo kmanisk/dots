@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# On-demand reproducible local native build against installed NVIDIA headers.
+# No sudo, no system package replacement, no background service.
+set -euo pipefail
+offline=false
+for arg in "$@"; do
+    case "$arg" in
+        --installed) ;;  # Hook and manual builds target the installed DKMS source.
+        --offline) offline=true ;;
+        *) echo "Usage: nvibrant-build-local [--installed] [--offline]" >&2; exit 2 ;;
+    esac
+done
+pkg_version="$(pacman -Q nvidia-open-dkms | awk '{print $2}')"
+version="${pkg_version%%-*}"
+[[ "$version" =~ ^[0-9]+([.][0-9]+){2}$ ]] || { echo "Unknown installed NVIDIA version: $version" >&2; exit 1; }
+src="/usr/src/nvidia-$version"
+[[ -d "$src/src/nvidia-modeset/interface" ]] || { echo "Missing NVIDIA DKMS sources: $src" >&2; exit 1; }
+commit=9bafd52d0ab3202cdf76a49cb703e25c03a0d8af
+checksum=2117557edb14a11e9e9506193b896aacc446a12ab2cfd00dd3d9ec221e131d28
+cache="$HOME/.local/share/nvibrant-src/main.cpp"
+mkdir -p "$(dirname "$cache")" "$HOME/.local/libexec/nvibrant"
+if [[ ! -f "$cache" ]]; then
+    if [[ "$offline" == true ]]; then
+        echo "nvibrant: pinned source cache missing (offline); build postponed" >&2
+        exit 1
+    fi
+    tmp="$(mktemp "$(dirname "$cache")/.main.cpp.XXXXXXXX")"
+    trap 'rm -f -- "$tmp"' EXIT
+    curl -fsSL --retry 1 --max-time 25 "https://raw.githubusercontent.com/Tremeschin/nvibrant/$commit/nvibrant/main.cpp" -o "$tmp"
+    echo "$checksum  $tmp" | sha256sum -c - >/dev/null
+    mv -f -- "$tmp" "$cache"
+    trap - EXIT
+fi
+echo "$checksum  $cache" | sha256sum -c - >/dev/null
+binary="$HOME/.local/libexec/nvibrant/nvibrant-$version"
+if [[ -x "$binary" && "$binary" -nt "$src/src/nvidia-modeset/interface" && "$binary" -nt "$cache" ]]; then
+    echo "Already built for installed NVIDIA $version: $binary"
+    exit 0
+fi
+builddir="$(mktemp -d /tmp/nvibrant-native.XXXXXXXX)"
+trap 'rm -rf -- "$builddir"' EXIT
+g++ -std=c++17 -O2 -Wall -Wextra -Werror \
+  -I"$src/src/nvidia-modeset/interface" -I"$src/src/nvidia-modeset/include" \
+  -I"$src/src/common/inc" -I"$src/src/common/sdk/nvidia/inc" \
+  -I"$src/src/common/unix/common/inc" \
+  "$cache" -o "$builddir/nvibrant-$version"
+mkdir -p "$HOME/.local/libexec/nvibrant"
+install -m 0755 "$builddir/nvibrant-$version" "$binary.new.$"
+mv -f -- "$binary.new.$" "$binary"
+printf 'Built installed NVIDIA %s match: %s\n' "$version" "$binary"

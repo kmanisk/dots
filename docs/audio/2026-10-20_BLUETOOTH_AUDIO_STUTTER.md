@@ -115,7 +115,7 @@ Details:
 bindsym $mod+Shift+Return exec --no-startup-id ~/.local/bin/bt-refuse-toggle
 ```
 
-Behavior (selection-aware):
+Historical behavior (selection-aware; superseded by section 18):
 
 - If every selected device is blocked: unblock all and launch background `bluetoothctl connect` attempts without an external timeout (auto-connect ON). The toggle returns immediately; BlueZ is allowed to finish each page attempt naturally.
 - Otherwise: block and disconnect the whole selection (auto-connect OFF).
@@ -454,3 +454,27 @@ The original 2026-10-20 session removed the two `bt-*.service` sources and moved
 | `~/.config/pipewire/pipewire.conf.d/10-low-latency.conf` | quantum/rate |
 | `~/.config/sway/config.d/40-keybindings.conf` | line 70, refusal toggle binding |
 | `~/.agents/skills/bluetooth-autoconnect/SKILL.md` | v1.5.0, daemonless semantics |
+
+
+## 16. 2026-11-28 — targeted Bluetooth runtime power correction
+
+Live kernel 7.3.6-3-cachyos, BlueZ 5.88 and PipeWire 1.6.12: repeated missing packet-completion warnings and BlueZ busy reconnect errors; no kernel HCI link timeout in this boot. Existing `/etc/udev/rules.d/99-bluetooth-power.rules` requested `on` on add/change but the matching Realtek USB device (0489:e122, 1-14) was actually `auto`. Preserved the existing wakeup behavior and added a device-specific btusb interface bind rule to reassert parent runtime power control after driver probe. Canonical rule: `scripts/udev/99-bluetooth-power.rules`; installed root-owned at the same basename in `/etc/udev/rules.d/`. `udevadm verify` passed, source/live comparison matched, rules reloaded without triggering devices, and direct sysfs write verified `power/control=on`, runtime active. Q20i remained connected, trusted, unblocked and default; keyboard remained connected, BlueZ and WirePlumber PIDs unchanged. AAC, native BlueZ reconnect policy and Wi-Fi settings unchanged. No new service. Backup `~/.local/state/bt-power-fix.pLrYTYln/99-bluetooth-power.rules.before`. Reboot/bind behavior, real reconnect and sustained dropout improvement remain untested. To revert, restore the backed-up rule, reload rules, and write `auto` to the verified matching device power/control; synchronize canonical rule. Historical sections above describe their dated state, not this correction.
+
+
+## 17. 2026-11-29 — reconnect toggle hardening and recurring Q20i link loss
+
+At 00:08:13 WirePlumber logged unexpected termination of the Q20i transport; at inspection Q20i was trusted/unblocked but disconnected, Realtek USB power control still `on`, Katana connected. Direct Q20i connect at 00:10 returned `br-connection-page-timeout` / BlueZ Host is down (112). This disproves autosuspend correction as a sufficient fix; exact trigger remains unproven. No recent kernel HCI timeout or adapter reset. Keep Q20i allowed, preserve native BlueZ reconnect attempts and AAC.
+
+Hardened `bt-refuse-toggle` and `bt-select`: shared nonblocking `$XDG_RUNTIME_DIR/bt-audio-selection.lock` serializes mutating operations; toggle holds lock until parallel connection attempts finish naturally and verifies block/unblock/disconnect states before success notification. Read-only list/selection/dry-run unaffected. `40-keybindings.conf` adds `--no-repeat` to Super+Shift+Return; saved/applied but not reloaded into current Sway session. Mocked ON/OFF, keyboard exclusion, dry run and lock contention passed; bash syntax, source/live parity and sway-check (0 failures/warnings) passed. Backup `~/.local/state/bt-toggle-fix.ury86uup/`. No new daemon, service restart or actual refusal toggle. Physical reconnection still unverified; do not repeatedly dial an unavailable device or disable auto-connect to hide failures.
+
+## 18. 2026-12-02 — reconnect shortcut accepted
+
+The toggle now connects when no selected audio device is connected, even if
+already allowed. Failed connection attempts leave devices allowed for retry.
+When any selected audio device is connected, the toggle still refuses and
+disconnects the selection. Success and failure notifications reflect actual
+connection results. Eight isolated behavior cases passed; source/live byte
+parity was confirmed and the user accepted the fix. No codec, pairing, keyboard,
+or daemon changes. The physical cause of previous BlueZ transport failures
+remains unproven. The later source consolidation is described in
+`docs/system/desktop/script-consolidation.md`; the public command path is unchanged.

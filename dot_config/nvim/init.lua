@@ -3,9 +3,10 @@ vim.g.base46_cache = vim.fn.stdpath("data") .. "/base46/"
 vim.g.mapleader = " "
 vim.g.maplocalleader = " " -- Set local leader key
 
--- Silence deprecation warnings from third-party plugins in Neovim 0.12+
-if vim.deprecate then
-    vim.deprecate = function() end
+-- Resolve installed tools without loading Mason or running an installer.
+local mason_bin = vim.fn.stdpath("data") .. "/mason/bin"
+if vim.uv.fs_stat(mason_bin) and not vim.tbl_contains(vim.split(vim.env.PATH or "", ":", { plain = true }), mason_bin) then
+    vim.env.PATH = mason_bin .. ":" .. (vim.env.PATH or "")
 end
 
 -- VSCode-specific setup
@@ -74,6 +75,7 @@ else
     -- Ordinary Neovim setup
     require("options")
     require("configs.ide")
+    require("configs.dashboard").setup()
 
     -- ------------------------------
     -- Font scaling setup (VictorMono Nerd Font, Foot matching)

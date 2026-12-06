@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# rofi-favorites - Instant bookmarks and web favorites menu
+# ==============================================================================
+# Displays bookmarks from ~/.config/rofi/favorites.list using Fuzzel on Wayland
+# (or Rofi floating as fallback), opens the selected site in the browser,
+# and switches focus to Workspace 2.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+# Prefer Foto with local SVG previews. Explicit GTK fallback retained.
+if { [ "$#" -eq 0 ] || [ "${1:-}" = "--foto-test" ]; } && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    rc=0
+    url=$("$HOME/.local/libexec/foto-theme/foto" --bookmarks) || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        [ -n "$url" ] || exit 0
+        if [ "${1:-}" = "--foto-test" ]; then
+            printf '%s\n' "$url"
+            exit 0
+        fi
+        xdg-open "$url" >/dev/null 2>&1 &
+        swaymsg "workspace number 2" >/dev/null 2>&1 || true
+        exit 0
+    fi
+    [ "${1:-}" != "--foto-test" ] || exit "$rc"
+    [ "$rc" -eq 75 ] || exit "$rc"
+fi
+# Previous GTK preview frontend; used explicitly or if Foto fails.
+if { [ "$#" -eq 0 ] || [ "${1:-}" = "--gtk" ]; } && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    rc=0
+    url=$(/usr/bin/python3 "$HOME/.local/lib/native_web_menu.py" bookmarks) || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        [ -n "$url" ] || exit 0
+        xdg-open "$url" >/dev/null 2>&1 &
+        swaymsg "workspace number 2" >/dev/null 2>&1 || true
+        exit 0
+    fi
+    [ "$rc" -eq 75 ] || exit "$rc"
+fi
+
+LIST_FILE="$HOME/.config/rofi/favorites.list"
+ICONS_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+THEME="$HOME/.config/rofi/websearch-floating.rasi"
+FORCE_BACKEND=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --rofi|-r)
+            FORCE_BACKEND="rofi"
+            ;;
+        --fuzzel|-f)
+            FORCE_BACKEND="fuzzel"
+            ;;
+        --theme|-t)
+            if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+                printf '%s\n' "rofi-favorites: --theme requires a path" >&2
+                exit 2
+            fi
+            THEME="$2"
+            shift
+            ;;
+        --help|-h)
+            echo "Usage: rofi-favorites [--gtk | --fuzzel | --rofi] [--theme <path>]"
+            exit 0
+            ;;
+        --gtk)
+            ;;
+        *)
+            printf 'rofi-favorites: unknown argument: %s\n' "$1" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+if [ ! -f "$LIST_FILE" ]; then
+    echo "Favorites file not found: $LIST_FILE" >&2
+    exit 1
+fi
+
+# Build menu data with icon hints for Fuzzel and Rofi extended dmenu format
+menu_data=""
+while IFS='|' read -r name url icon; do
+    # Trim whitespace
+    name="${name#"${name%%[![:space:]]*}"}"; name="${name%"${name##*[![:space:]]}"}"
+    url="${url#"${url%%[![:space:]]*}"}";   url="${url%"${url##*[![:space:]]}"}"
+    icon="${icon-}"
+    icon="${icon#"${icon%%[![:space:]]*}"}"; icon="${icon%"${icon##*[![:space:]]}"}"
+
+    [ -n "$name" ] && [ -n "$url" ] || continue
+
+    # Resolve icon: prefer local SVG if present, then icon name, then browser fallback
+    icon_str=""
+    if [ -n "$icon" ]; then
+        if [ -f "$ICONS_DIR/$icon.svg" ]; then
+            icon_str="$ICONS_DIR/$icon.svg,$icon,web-browser"
+        else
+            icon_str="$icon,web-browser"
+        fi
+    else
+        icon_str="web-browser"
+    fi
+
+    if [ -n "$menu_data" ]; then
+        menu_data="${menu_data}\n${name}\0icon\x1f${icon_str}"
+    else
+        menu_data="${name}\0icon\x1f${icon_str}"
+    fi
+done < "$LIST_FILE"
+
+# Use shared Rofi layout by default; explicit --fuzzel remains available.
+USE_FUZZEL=0
+if [ "$FORCE_BACKEND" = "fuzzel" ]; then
+    USE_FUZZEL=1
+elif [ "$FORCE_BACKEND" = "rofi" ]; then
+    USE_FUZZEL=0
+else
+    USE_FUZZEL=0
+fi
+
+SELECTED=""
+if [ "$USE_FUZZEL" -eq 1 ]; then
+    SELECTED=$(printf '%b' "$menu_data" | fuzzel \
+        --dmenu \
+        --prompt "Bookmarks ❯ " \
+        --placeholder "Select bookmark or type URL" \
+        --width 48 \
+        --lines 15 \
+        --minimal-lines \
+        --override=main.image-size-ratio=0.58 \
+        --no-exit-on-keyboard-focus-loss || true)
+else
+    SELECTED=$(printf '%b' "$menu_data" | rofi -dmenu -i \
+        -sort \
+        -sorting-method "fzf" \
+        -matching "normal" \
+        -p "Bookmarks" \
+        -show-icons \
+        -theme "$THEME" -theme-str 'element { children: [ element-icon, element-text ]; }' || true)
+fi
+
+[ -z "$SELECTED" ] && exit 0
+
+# Strip trailing formatting/whitespace
+SELECTED="$(echo "$SELECTED" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+[ -z "$SELECTED" ] && exit 0
+
+# Lookup URL from favorites.list
+URL=$(awk -F'|' -v sel="$SELECTED" '{
+    name = $1;
+    gsub(/^[ \t]+|[ \t]+$/, "", name);
+    if (name == sel) {
+        url = $2;
+        gsub(/^[ \t]+|[ \t]+$/, "", url);
+        print url;
+        exit;
+    }
+}' "$LIST_FILE")
+
+# Fallback for custom user input: URL or Google search
+if [ -z "$URL" ]; then
+    if [[ "$SELECTED" =~ ^https?:// ]] || [[ "$SELECTED" =~ ^www\. ]] || [[ "$SELECTED" =~ \.(com|org|io|net|edu|dev|gov|app)/? ]]; then
+        [[ ! "$SELECTED" =~ ^https?:// ]] && SELECTED="https://$SELECTED"
+        URL="$SELECTED"
+    else
+        ENCODED=$(echo -n "$SELECTED" | jq -sRr @uri)
+        URL="https://www.google.com/search?q=${ENCODED}"
+    fi
+fi
+
+# Open URL in default browser and switch to Workspace 2
+xdg-open "$URL" >/dev/null 2>&1 &
+
+if [ -n "${SWAYSOCK:-}" ]; then
+    swaymsg "workspace number 2" >/dev/null 2>&1 || true
+else
+    i3-msg "workspace number 2" >/dev/null 2>&1 || true
+fi

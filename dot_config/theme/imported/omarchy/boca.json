@@ -195,7 +195,7 @@
       "warning": "#f2c230"
     }
   },
-  "display_name": "Boca",
+  "display_name": "Boca \u2014 Omarchy",
   "name": "boca",
   "palette": {
     "accent": "#f5b800",
@@ -244,10 +244,9 @@
     "author": "mmilei",
     "branch": "main",
     "commit": "900880893564e7897e57744562905eaeb983943d",
-    "imported_at": "2026-11-01T01:59:19.851743",
+    "imported_at": "2026-11-02T23:28:08.281527",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/mmilei/omarchy-boca-theme"
   },
   "type": "dark"

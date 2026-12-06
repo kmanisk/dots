@@ -37,12 +37,12 @@ preserve_swapchain_image_count = false
 
 [[profile]]
 active_in = "eldenring.exe"
-flow_scale = 0.8
-multiplier = 4
+flow_scale = 1.0
+multiplier = 2
 name = "Elden Ring"
 override_present_mode = true
 pacing_mode = "vsync"
-performance_mode = true
+performance_mode = false
 preserve_swapchain_image_count = false
 [[profile]]
 active_in = "Uncanny Tales The Watcher.exe"
@@ -62,4 +62,14 @@ name = "Dark Souls III"
 override_present_mode = true
 pacing_mode = "vsync"
 performance_mode = false
+preserve_swapchain_image_count = false
+
+[[profile]]
+active_in = [ "RoboCopUnfinishedBusiness.exe", "RoboCop-Win64-Shipping.exe" ]
+flow_scale = 1.0
+multiplier = 3
+name = "RoboCop: Rogue City"
+override_present_mode = true
+pacing_mode = "vsync"
+performance_mode = true
 preserve_swapchain_image_count = false

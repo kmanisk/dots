@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# rofi-games / Non-Steam Game Launcher Menu (Alt+g) powered by Foto (Fuzzel fallback).
+# Automatically tracks and generates entries ONLY for games in /mnt/Games/NonSteamGames.
+# ==============================================================================
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+NONSTEAM_DIR="/mnt/Games/NonSteamGames"
+[[ -d "$NONSTEAM_DIR" ]] || NONSTEAM_DIR="/mnt/games/NonSteamGames"
+CUSTOM_REG="$HOME/.config/rofi/custom-games.list"
+EPIC_REG="$HOME/.config/rofi/epic-games.list"
+
+options=()
+declare -A CMD_MAP
+known_dirs=()
+
+# 1. Elden Ring Stack (only shown when base game executable is present)
+if [ -f "$NONSTEAM_DIR/ELDEN RING/Game/eldenring.exe" ] || [ -f "$NONSTEAM_DIR/Elden Ring/Game/eldenring.exe" ]; then
+    er_title="ELDEN RING (Randomizer + 2x LSFG)"
+    options+=("$er_title")
+    CMD_MAP["$er_title"]="env ENABLE_LSFG=1 eldenring-lsfg"
+    known_dirs+=("$(realpath "$NONSTEAM_DIR/ELDEN RING" 2>/dev/null || realpath "$NONSTEAM_DIR/Elden Ring")")
+
+    if [ -x "$HOME/.local/bin/eldenring-randomizer-gui" ]; then
+        options+=("ELDEN RING Randomizer (Reroll Seed)")
+        CMD_MAP["ELDEN RING Randomizer (Reroll Seed)"]="eldenring-randomizer-gui"
+    fi
+    if [ -x "$HOME/.local/bin/eldenring-fog-gui" ] && [ -d "$NONSTEAM_DIR/ELDEN RING/fog" ]; then
+        options+=("ELDEN RING Fog Gate Randomizer (GUI)")
+        CMD_MAP["ELDEN RING Fog Gate Randomizer (GUI)"]="eldenring-fog-gui"
+    fi
+fi
+
+# 2. Registered Non-Steam Games from custom-games.list
+# Verify that the target executable/folder actually exists on disk in NONSTEAM_DIR
+if [ -f "$CUSTOM_REG" ]; then
+    while IFS='|' read -r title cmd _; do
+        [ -z "$title" ] || [ -z "$cmd" ] && continue
+        eval "arr=($cmd)"
+        target="${arr[-1]}"
+        if [ -e "$target" ]; then
+            rtarget="$(realpath "$target" 2>/dev/null || true)"
+            rns="$(realpath "$NONSTEAM_DIR" 2>/dev/null || true)"
+            if [[ "$rtarget" == "$rns"* ]]; then
+                options+=("$title")
+                CMD_MAP["$title"]="$cmd"
+                rel="${rtarget#$rns/}"
+                top="${rel%%/*}"
+                known_dirs+=("$rns/$top")
+            fi
+        fi
+    done < "$CUSTOM_REG"
+fi
+
+# 3. Epic Games (if registered and present on disk)
+if [ -s "$EPIC_REG" ]; then
+    while IFS='|' read -r title aid pfx _; do
+        [ -z "$title" ] || [ -z "$aid" ] && continue
+        options+=("$title")
+        if [ -n "$pfx" ]; then
+            CMD_MAP["$title"]="epic-launch $aid $pfx"
+        else
+            CMD_MAP["$title"]="epic-launch $aid"
+        fi
+    done < "$EPIC_REG"
+fi
+
+# 4. Auto-discover any unregistered game folders in NonSteamGames
+if [ -d "$NONSTEAM_DIR" ]; then
+    for d in "$NONSTEAM_DIR"/*; do
+        [ -d "$d" ] || continue
+        base=$(basename "$d")
+        case "$base" in
+            _CommonRedist|Portable|\$RECYCLE.BIN|.Trash*|"ELDEN RING"|"Elden Ring") continue ;;
+        esac
+        rpath=$(realpath "$d" 2>/dev/null || true)
+        is_known=0
+        for kd in "${known_dirs[@]}"; do
+            if [ "$kd" = "$rpath" ] || [[ "$kd" == "$rpath"/* ]] || [[ "$rpath" == "$kd"/* ]]; then
+                is_known=1
+                break
+            fi
+        done
+        if [ "$is_known" -eq 0 ]; then
+            mapfile -d '' -t candidates < <(find "$d" -maxdepth 2 -type f -iname '*.exe' \
+                ! -iname '*unins*' ! -iname '*setup*' ! -iname '*install*' ! -iname '*crash*' \
+                ! -iname '*redist*' ! -iname '*vcredist*' ! -iname '*update*' ! -iname '*downloader*' \
+                ! -iname '*service*' ! -iname '*broker*' ! -iname '*wizard*' -print0 2>/dev/null)
+            if [ "${#candidates[@]}" -gt 0 ]; then
+                target_exe="${candidates[0]}"
+                for cand in "${candidates[@]}"; do
+                    cbase=$(basename "$cand"); cbase="${cbase%.[eE][xX][eE]}"
+                    if [[ "${cbase,,}" == "${base,,}" ]]; then
+                        target_exe="$cand"
+                        break
+                    fi
+                done
+                options+=("$base")
+                CMD_MAP["$base"]="nonsteam-run --mangohud --lsfg 2x \"$target_exe\""
+            fi
+        fi
+    done
+fi
+
+# 5. Gaming Utilities
+options+=("Configure LSFG (GUI)")
+CMD_MAP["Configure LSFG (GUI)"]="$HOME/.local/bin/lsfg-vk-ui"
+options+=("Kill game")
+CMD_MAP["Kill game"]="killgame"
+
+chosen=$(printf '%s\n' "${options[@]}" | "$HOME/.local/bin/foto-menu" --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "Game ❯ " --width 50) || exit 0
+[ -z "$chosen" ] && exit 0
+
+case "$chosen" in
+    "Kill game") killgame ;;
+    "Configure LSFG (GUI)") ( nohup "$HOME/.local/bin/lsfg-vk-ui" >/dev/null 2>&1 & ) ;;
+    "ELDEN RING Randomizer (Reroll Seed)") ( nohup eldenring-randomizer-gui >/dev/null 2>&1 & ) ;;
+    "ELDEN RING Fog Gate Randomizer (GUI)") ( nohup eldenring-fog-gui >/dev/null 2>&1 & ) ;;
+    "ELDEN RING"*) ( nohup bash -c 'echo "=== $(date "+%F %T") Alt+g Elden Ring launch (Randomizer + 2x LSFG) ===" >>/tmp/eldenring-lsfg.log; exec env ENABLE_LSFG=1 eldenring-lsfg >>/tmp/eldenring-lsfg.log 2>&1' & ) ;;
+    *)
+        if [ -n "${CMD_MAP["$chosen"]:-}" ]; then
+            cmd=${CMD_MAP[$chosen]}
+            if [[ "$cmd" == nonsteam-run\ * ]]; then
+                # Saved settings remain the default. These choices apply only
+                # to the current launch, preserving prefix and game arguments.
+                presets=(
+                    "Saved settings (existing game profile)"
+                    "Native 165 FPS | FG off"
+                    "Native 60 FPS | FG off"
+                    "82 -> 164 FPS | 2x LSFG"
+                    "55 -> 165 FPS | 3x LSFG"
+                    "60 -> 120 FPS | 2x LSFG"
+                    "30 -> 60 FPS | 2x LSFG"
+                    "40 -> 160 FPS | 4x LSFG"
+                    "Native 162 FPS | FG off"
+                )
+                if [[ "$chosen" == "RoboCop: Rogue City" ]]; then
+                    presets+=("DLSS FG 2x | in-game FG required" "DLSS MFG 3x | in-game FG required" "DLSS MFG 4x | in-game FG required")
+                fi
+                choice=$(printf '%s\n' "${presets[@]}" | "$HOME/.local/bin/foto-menu" --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "FPS ❯ " --width 55) || exit 0
+                case "$choice" in
+                    "${presets[0]}") preset=saved;;
+                    "${presets[1]}") preset=native165;;
+                    "${presets[2]}") preset=native60;;
+                    "${presets[3]}") preset=fg164;;
+                    "${presets[4]}") preset=fg165;;
+                    "${presets[5]}") preset=fg120;;
+                    "${presets[6]}") preset=fg60;;
+                    "${presets[7]}") preset=fg160;;
+                    "${presets[8]}") preset=native162;;
+                    "DLSS FG 2x | in-game FG required") preset=mfg2;;
+                    "DLSS MFG 3x | in-game FG required") preset=mfg3;;
+                    "DLSS MFG 4x | in-game FG required") preset=mfg4;;
+                    *) exit 0;;
+                esac
+                # RoboCop's registered UE5/D3D12 path uses the VKD3D cap.
+                api=dxvk
+                [[ "$chosen" != "RoboCop: Rogue City" ]] || api=vkd3d
+                nvidia_profile=default
+                # Only titles with known DLSS/NVAPI support get this menu.
+                if [[ "$chosen" == "RoboCop: Rogue City" || "$chosen" == "System Shock Remake" ]]; then
+                    choices=("Game defaults | NVAPI enabled" "Recommended DLSS SR model" "Recommended SR + RR models" "DLSS Quality" "DLSS Balanced" "DLSS Performance" "DLAA | native resolution" "Vulkan Reflex layer | experimental")
+                    profiles=(nvapi recommended recommended-rr quality balanced performance dlaa reflex)
+                    selected=$(printf '%s
+' "${choices[@]}" | "$HOME/.local/bin/foto-menu" --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "NVIDIA ❯ " --width 55) || exit 0
+                    for i in "${!choices[@]}";do
+                        if [[ "$selected" == "${choices[i]}" ]];then nvidia_profile="${profiles[i]}";break;fi
+                    done
+                    [[ "$nvidia_profile" != default ]] || exit 0
+                fi
+                ( NONSTEAM_NVIDIA="$nvidia_profile" NONSTEAM_PACING="$preset" NONSTEAM_FPS_API="$api" nohup bash -c "exec $cmd" >/dev/null 2>&1 & )
+            else
+                ( nohup bash -c "exec $cmd" >/dev/null 2>&1 & )
+            fi
+        fi
+        ;;
+esac

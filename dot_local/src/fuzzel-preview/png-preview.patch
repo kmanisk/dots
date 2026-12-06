@@ -1,0 +1,114 @@
+--- a/render.c
++++ b/render.c
+@@ -1684,6 +1684,81 @@
+     time_finish(start_render, NULL, "%s rendered", icon->path);
+ }
+ 
++#if defined(FUZZEL_ENABLE_PNG_LIBPNG)
++/* The row renderer shrinks its PNG in-place. Keep a separately cached,
++ * size-specific preview, resolving a larger source only on first use. */
++static void
++render_png_preview(struct icon *icon, int x, int y, int size,
++                   pixman_image_t *pix, cairo_t *cairo,
++                   const struct config *conf, bool gamma_correct)
++{
++    pixman_image_t *img = NULL;
++    tll_foreach(icon->rasterized, it) {
++        if (it->item.size == size) {
++            img = it->item.pix;
++            break;
++        }
++    }
++    if (img == NULL) {
++        struct application app = {0};
++        struct application *ptr = &app;
++        struct application_list list = {.v = &ptr, .count = 1};
++        app.icon.name = icon->name;
++        if (icon->name != NULL && icon->name[0] != '/') {
++            icon_theme_list_t themes = icon_load_theme(conf->icon_theme, !conf->dmenu.enabled);
++            icon_lookup_application_icons(themes, size, &list);
++            icon_themes_destroy(themes);
++        }
++        const char *path = app.icon.type == ICON_PNG ? app.icon.path : icon->path;
++        struct icon source = {.type = ICON_PNG};
++        bool loaded = path != NULL && icon_from_png(&source, path, gamma_correct);
++        if (!loaded && path != icon->path && icon->path != NULL)
++            loaded = icon_from_png(&source, icon->path, gamma_correct);
++        free(app.icon.path);
++        if (!loaded)
++            return;
++        pixman_image_t *png = source.png;
++        int w = pixman_image_get_width(png), h = pixman_image_get_height(png);
++        if (w <= 0 || h <= 0) {
++            free(pixman_image_get_data(png));
++            pixman_image_unref(png);
++            return;
++        }
++        double scale = (double)size / max(w, h);
++        int width = max(1, (int)(w * scale)), height = max(1, (int)(h * scale));
++        pixman_format_code_t fmt = pixman_image_get_format(png);
++        int stride = stride_for_format_and_width(fmt, width);
++        uint8_t *data = xmalloc((size_t)height * stride);
++        img = pixman_image_create_bits_no_clear(fmt, width, height, (uint32_t *)data, stride);
++        if (img == NULL) {
++            free(data);
++            free(pixman_image_get_data(png));
++            pixman_image_unref(png);
++            return;
++        }
++        pixman_f_transform_t f;
++        pixman_transform_t t;
++        pixman_f_transform_init_scale(&f, 1. / scale, 1. / scale);
++        pixman_transform_from_pixman_f_transform(&t, &f);
++        pixman_image_set_transform(png, &t);
++        pixman_image_set_filter(png, PIXMAN_FILTER_BILINEAR, NULL, 0);
++        pixman_image_composite32(PIXMAN_OP_SRC, png, NULL, img, 0, 0, 0, 0, 0, 0, width, height);
++        free(pixman_image_get_data(png));
++        pixman_image_unref(png);
++        tll_push_back(icon->rasterized, ((struct rasterized){img, size}));
++    }
++#if defined(FUZZEL_ENABLE_CAIRO)
++    cairo_surface_flush(cairo_get_target(cairo));
++#endif
++    const int w = pixman_image_get_width(img), h = pixman_image_get_height(img);
++    pixman_image_composite32(PIXMAN_OP_OVER, img, NULL, pix, 0, 0, 0, 0,
++                             x + (size - w) / 2, y + (size - h) / 2, w, h);
++#if defined(FUZZEL_ENABLE_CAIRO)
++    cairo_surface_mark_dirty(cairo_get_target(cairo));
++#endif
++}
++#endif
++
+ static int
+ first_row_y(const struct render *render)
+ {
+@@ -1761,7 +1836,7 @@
+     if (is_selected) {
+         render_selected_match_entry_background(render, idx, pix, width);
+ 
+-        /* If currently selected item has a scalable icon, and if
++        /* If currently selected item has an icon, and if
+          * there's "enough" free space, render a large representation
+          * of the icon */
+ 
+@@ -1777,11 +1852,17 @@
+ 
+         if (render_icons &&
+             size > 0 &&
+-            match->application->icon.type == ICON_SVG &&
+             img_y > list_end + render->row_height)
+         {
+-            render_svg(&match->application->icon, img_x, img_y, size, pix, cairo,
+-                       render->gamma_correct, render->conf->print_timing_info);
++            struct icon *icon = &match->application->icon;
++            if (icon->type == ICON_SVG)
++                render_svg(icon, img_x, img_y, size, pix, cairo,
++                           render->gamma_correct, render->conf->print_timing_info);
++#if defined(FUZZEL_ENABLE_PNG_LIBPNG)
++            else if (icon->type == ICON_PNG)
++                render_png_preview(icon, img_x, img_y, size, pix, cairo,
++                                   render->conf, render->gamma_correct);
++#endif
+         }
+     }
+ 

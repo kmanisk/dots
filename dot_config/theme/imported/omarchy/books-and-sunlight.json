@@ -204,7 +204,7 @@
       "warning": "#ffe894"
     }
   },
-  "display_name": "Books and Sunlight",
+  "display_name": "Preview",
   "name": "books-and-sunlight",
   "palette": {
     "accent": "#ab695e",
@@ -255,10 +255,9 @@
     "author": "Nirmal314",
     "branch": "main",
     "commit": "12d247e17c2f10facc5ad464034dae3d1b10a901",
-    "imported_at": "2026-11-01T01:59:18.722152",
+    "imported_at": "2026-11-02T23:27:43.827783",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/Nirmal314/omarchy-books-and-sunlight-theme"
   },
   "type": "dark"

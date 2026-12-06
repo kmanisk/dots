@@ -1,0 +1,13 @@
+# Unprivileged, offline exact-driver nvibrant build after NVIDIA package upgrades.
+# Source of truth: kmanisk/dots/scripts/pacman-hooks/95-nvibrant-rebuild.hook
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = nvidia-open-dkms
+Target = nvidia-utils
+
+[Action]
+Description = Building driver-matched NVIDIA vibrance helper (offline, unprivileged)...
+When = PostTransaction
+Exec = /usr/bin/runuser -u onyx -- /home/onyx/.local/bin/nvibrant-post-update

@@ -1,7 +1,7 @@
 # System Philosophy, Core Needs & Performance Architecture
 
 **Target Machine:** ASUS TUF Gaming F16 (Intel Core i5-13450HX + NVIDIA GeForce RTX 5050 Mobile)  
-**OS/Desktop:** CachyOS rolling (x86-64-v3, BORE scheduler) · Sway (Wayland) / i3 (X11) @ 1920x1200 165Hz  
+**OS/Desktop:** CachyOS rolling (x86-64-v3, BORE scheduler) · Sway (Wayland) @ 1920x1200 165Hz  
 
 ---
 
@@ -9,7 +9,7 @@
 
 * **Primary Purpose:** Ultra-responsive, low-latency, competitive and AAA gaming rig (CS2, Elden Ring, Sleeping Dogs, Dying Light) paired with rapid lightweight development/terminal workflows.
 * **Display Output:** 1920×1200 native 165Hz panel driven at maximum fluidity with instantaneous input registration.
-* **Workflow:** Keyboard-centric tiling window manager (Sway on Wayland / i3 on X11), Alacritty terminal, Fish shell, Neovim/Zed, and Fuzzel/Rofi application launching.
+* **Workflow:** Keyboard-centric tiling window manager (Sway on Wayland), Foot terminal, Fish shell, Neovim/Zed, and custom patched Foto application/selector launcher (Fuzzel/Rofi retained as fallbacks).
 
 ---
 
@@ -27,15 +27,15 @@
 
 ### C. Fast & Reliable Gaming Infrastructure
 * **Direct Hardware Presentation:**
-  * Sway directly bypasses compositing for fullscreen games via direct scanout (`presentation-time` protocol).
-  * Direct rendering to physical panel refresh (165Hz) without double-buffering or XWayland translation penalty.
+  * Prefer native-resolution fullscreen presentation and direct scanout when the compositor, client buffers, cursor and display pipeline permit it; do not assume fullscreen proves direct scanout.
+  * Preserve reliable synchronized presentation at native panel refresh. Presentation feedback is not proof that composition or buffering was bypassed; measure latency and scanout before claiming improvement. See docs/system/desktop/sway.md for the isolated graphics A/B test.
 * **Direct dGPU MUX / Dynamic GPU Architecture:**
   * Permanent display topology is `AsusMuxDgpu`: Dedicated RTX 5050 Mobile directly scans out `eDP-1` at native 165Hz with uncapped CS2 framerates.
   * In `Hybrid` mode (switchable via `supergfxctl`): Desktop and 2D surfaces run on the Intel Raptor Lake iGPU (`LIBVA_DRIVER_NAME=iHD`), keeping the RTX 5050 Mobile suspended in runtime D3cold until explicitly offloaded (`prime-run`).
 * **P-Core CPU Pinning:**
   * Latency-critical titles (e.g., CS2) isolate execution to Intel Raptor Lake Performance cores (threads 0–11 via `taskset -c 0-11`), completely bypassing Efficiency cores to eliminate thread scheduling jitter.
-* **Btrfs nodatacow (`chattr +C`):**
-  * Game installations and Wine prefixes (`/mnt/Games/SteamLibrary/steamapps/common`, `~/.local/share/Steam/steamapps/compatdata`) strictly use `chattr +C` to eliminate Copy-on-Write write amplification and frame drops.
+* **Filesystem-aware game storage:**
+  * The current Games volume is NTFS3, not Btrfs. Do not apply Btrfs NoCoW attributes to it. For Btrfs-hosted prefixes, verify the filesystem and existing policy before changing attributes.
 
 ---
 

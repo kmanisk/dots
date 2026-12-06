@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Foreground build isolation; no persistent service or timer.
+set -euo pipefail
+umask 077
+state="$HOME/.local/state/dev-run"
+jobs=4
+min_free=10
+min_mem=1024
+usage() {
+    printf '%s\n' 'Usage: dev-run [--jobs N] [--min-free-gib N] [--min-mem-mib N] [--] COMMAND [ARGS...]' '       dev-run --list' 'Foreground transient scope; logs under ~/.local/state/dev-run.'
+}
+while (($#)); do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --list)
+            if [[ -d "$state" ]]; then
+                find "$state" -mindepth 2 -maxdepth 2 -name status -print -exec cat {} \;
+            fi
+            exit 0 ;;
+        --jobs|--min-free-gib|--min-mem-mib)
+            [[ $# -ge 2 && "$2" =~ ^[0-9]{1,6}$ ]] || { usage >&2; exit 2; }
+            case "$1" in
+                --jobs) jobs=$((10#$2));;
+                --min-free-gib) min_free=$((10#$2));;
+                --min-mem-mib) min_mem=$((10#$2));;
+            esac
+            shift 2 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+(($# && jobs>=1 && jobs<=256)) || { usage >&2; exit 2; }
+# Project-specific build guards remain authoritative.
+if [[ "$(basename -- "$1")" == cargo ]]; then
+    dir="$PWD"
+    while :; do
+        if [[ -f "$dir/tests/guarded_cargo.py" ]]; then
+            echo "Use this project's tests/guarded_cargo.py rather than direct cargo." >&2
+            exit 2
+        fi
+        [[ "$dir" != / ]] || break
+        dir="$(dirname "$dir")"
+    done
+fi
+for path in / "$PWD"; do
+    available=$(df -PB1 -- "$path" | awk 'NR==2 {print $4}')
+    [[ "$available" =~ ^[0-9]+$ ]] || { echo "Cannot determine disk headroom." >&2; exit 1; }
+    ((available>=min_free*1024*1024*1024)) || { echo "Insufficient free space at $path (need $min_free GiB)." >&2; exit 1; }
+done
+available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+[[ "$available" =~ ^[0-9]+$ ]] && ((available>=min_mem*1024)) || { echo "Insufficient available memory." >&2; exit 1; }
+mkdir -p "$state"
+logdir=$(mktemp -d "$state/$(date +%Y%m%d-%H%M%S)-XXXXXX")
+printf 'cwd=%s\nstarted=%s\n' "$PWD" "$(date -Is)" > "$logdir/status"
+printf 'state=running\n' >> "$logdir/status"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$jobs}"
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$jobs}"
+printf 'Log: %s/output.log\n' "$logdir"
+finish() {
+    rc=$?
+    printf 'state=finished\nfinished=%s\nexit=%s\n' "$(date -Is)" "$rc" >> "$logdir/status"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+set +e
+systemd-run --user --scope --quiet --collect --slice=background.slice \
+    -p CPUWeight=50 -p IOWeight=50 -- "$@" 2>&1 | tee "$logdir/output.log"
+results=("${PIPESTATUS[@]}")
+set -e
+rc="${results[0]}"
+((rc != 0 || results[1] == 0)) || rc=1
+exit "$rc"

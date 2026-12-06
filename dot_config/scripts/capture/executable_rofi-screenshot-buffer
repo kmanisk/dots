@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# rofi-screenshot-buffer: Native Foto multi-selection modal (Rofi fallback) for screenshot queue
+# Allows selecting multiple screenshots with Space/Arrow keys and pasting directly
+# into AI prompts (ChatGPT, Claude, etc.) or editors.
+#
+# Controls:
+#   Shift+Return / Return -> Select & paste into active window
+#   Up / Down             -> Navigate screenshot queue
+#   Alt+Enter             -> Stitch selected screenshots into one image and paste
+#   Alt+d / Shift+Delete  -> Delete highlighted screenshot from queue (refreshes menu)
+#   Alt+x / Ctrl+x        -> Wipe entire screenshot buffer queue and exit
+#   Esc                   -> Close without pasting
+# ==============================================================================
+set -u
+
+export PATH="$HOME/.local/bin:/usr/bin:/bin:$PATH"
+
+# Resolve Sway / Wayland environment
+if [ -z "${SWAYSOCK:-}" ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    while IFS='=' read -r k v; do
+        case "$k" in
+            SWAYSOCK|WAYLAND_DISPLAY|DISPLAY|XDG_CURRENT_DESKTOP)
+                [ -n "$v" ] && export "$k"="$v"
+                ;;
+        esac
+    done < <(systemctl --user show-environment 2>/dev/null || true)
+fi
+
+BUF_DIR="${XDG_RUNTIME_DIR:-/tmp}/screenshot-buffer-$UID"
+ARCHIVE_DIR="$BUF_DIR/archive"
+mkdir -p "$BUF_DIR" "$ARCHIVE_DIR"
+MAINTAIN="$HOME/.local/bin/screenshot-buffer-maintain"
+"$MAINTAIN" prune
+THEME="$HOME/.config/rofi/screenshot-buffer.rasi"
+
+notify() {
+    notify-send -a "Screenshot Buffer" -u low -i camera-photo "$1" "$2" 2>/dev/null || true
+}
+
+display_items() {
+    local shots=()
+    mapfile -t shots < <(find "$BUF_DIR" -maxdepth 1 -name "shot_*.png" 2>/dev/null | sort -V)
+    [ "${#shots[@]}" -eq 0 ] && return 0
+
+    local idx=1
+    for s in "${shots[@]}"; do
+        [ -f "$s" ] || continue
+        local mtime size_b size_kb t_str fname fields
+        fields=$(stat -c '%Y %s' -- "$s" 2>/dev/null) || continue
+        read -r mtime size_b <<<"$fields"
+        size_kb=$(( (size_b + 1023) / 1024 ))
+        printf -v t_str '%(%H:%M:%S)T' "$mtime"
+        fname="${s##*/}"
+        printf "[%02d]  %s  │  %4d KB  │  %s\n" "$idx" "$t_str" "$size_kb" "$fname"
+        idx=$((idx + 1))
+    done
+}
+
+# Main interactive selection loop
+while true; do
+    items=$(display_items)
+    if [ -z "$items" ]; then
+        notify "Buffer Empty" "No screenshots in queue."
+        exit 0
+    fi
+
+    # Native multi-select returns original labels and existing custom action codes.
+    # Extra legacy Rofi arguments retain the explicit legacy path.
+    if [ "$#" -eq 0 ] && [ "${MENU_BACKEND:-foto}" = foto ] &&
+       [ -n "${WAYLAND_DISPLAY:-}" ] && [ -x "$HOME/.local/libexec/foto-theme/foto" ]; then
+        chosen=$(printf '%s\n' "$items" | "$HOME/.local/libexec/foto-theme/foto" --desktop --dmenu \
+            --multi-select --only-match --no-sort --no-icons --width 640 --lines 12 \
+            --prompt "Screenshots ❯ " \
+            --mesg "Space: Select | Enter: Paste | Alt+Enter: Stitch | Alt+d: Delete | Alt+x: Clear" \
+            --custom-key=10:Alt+Return --custom-key=10:Ctrl+Return \
+            --custom-key=11:Alt+d --custom-key=11:Shift+Delete \
+            --custom-key=12:Alt+x --custom-key=12:Ctrl+x)
+    else
+        chosen=$(printf '%s\n' "$items" | rofi -dmenu \
+            -multi-select \
+            -p "Screenshots" \
+            -mesg "Enter: Paste  │  Alt+Enter: Stitch Paste  │  Alt+d: Delete  │  Alt+x: Clear" \
+            -kb-custom-1 "Alt+Return,Control+Return" \
+            -kb-custom-2 "Alt+d,Shift+Delete" \
+            -kb-custom-3 "Alt+x,Control+x" \
+            -theme "$THEME" \
+            "$@")
+    fi
+    exit_code=$?
+
+    # Esc or window closed / canceled
+    [ -z "$chosen" ] && exit 0
+    [ "$exit_code" -eq 1 ] && exit 0
+
+    # Action: Alt+x (Wipe buffer)
+    if [ "$exit_code" -eq 12 ]; then
+        "$MAINTAIN" clear
+        exit 0
+    fi
+
+    # Action: Alt+d (Delete highlighted / selected entry, then reload menu)
+    if [ "$exit_code" -eq 11 ]; then
+        deleted_count=0
+        while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            if [[ "$line" =~ (shot_[0-9]+\.png) ]]; then
+                fname="${BASH_REMATCH[1]}"
+                if [ -f "$BUF_DIR/$fname" ]; then
+                    mv "$BUF_DIR/$fname" "$ARCHIVE_DIR/" 2>/dev/null || true
+                    deleted_count=$((deleted_count + 1))
+                fi
+            fi
+        done <<< "$chosen"
+
+        if [ "$deleted_count" -gt 0 ]; then
+            notify "Deleted Entry" "Removed $deleted_count screenshot(s) from queue."
+        fi
+        "$MAINTAIN" prune
+        continue
+    fi
+
+    # Actions: Enter (exit code 0) or Alt+Enter (exit code 10)
+    if [ "$exit_code" -eq 0 ] || [ "$exit_code" -eq 10 ]; then
+        chosen_files=()
+        while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            if [[ "$line" =~ (shot_[0-9]+\.png) ]]; then
+                fname="${BASH_REMATCH[1]}"
+                if [ -f "$BUF_DIR/$fname" ]; then
+                    chosen_files+=("$BUF_DIR/$fname")
+                fi
+            fi
+        done <<< "$chosen"
+
+        total_chosen="${#chosen_files[@]}"
+        [ "$total_chosen" -eq 0 ] && exit 0
+
+        # Wait briefly for selector window to close and active window to regain focus
+        sleep 0.18
+
+        # Lock buffer during paste
+        exec 8>"$BUF_DIR/.maintenance.lock"
+        flock 8
+
+        if [ "$exit_code" -eq 10 ]; then
+            STITCH_FILE="$BUF_DIR/stitched_$(date +%s%N).png"
+            if [ "$total_chosen" -eq 1 ]; then
+                cp "${chosen_files[0]}" "$STITCH_FILE"
+            else
+                magick "${chosen_files[@]}" -append "$STITCH_FILE" 2>/dev/null || true
+            fi
+
+            wl-copy -t image/png < "$STITCH_FILE"
+            sleep 0.1
+            "$HOME/.local/bin/wtype-paste" 2>/dev/null || true
+
+            mv "${chosen_files[@]}" "$ARCHIVE_DIR/" 2>/dev/null || true
+            mv "$STITCH_FILE" "$ARCHIVE_DIR/" 2>/dev/null || true
+            notify "Stitched Paste Complete" "Merged and pasted $total_chosen screenshot(s)."
+        else
+            for img in "${chosen_files[@]}"; do
+                [ -f "$img" ] || continue
+                wl-copy -t image/png < "$img"
+                sleep 0.12
+                "$HOME/.local/bin/wtype-paste" 2>/dev/null || true
+                sleep 0.35
+            done
+
+            mv "${chosen_files[@]}" "$ARCHIVE_DIR/" 2>/dev/null || true
+            notify "Batch Paste Complete" "Pasted $total_chosen screenshot(s) to prompt."
+        fi
+
+        flock -u 8
+        "$MAINTAIN" prune
+        exit 0
+    fi
+
+    exit 0
+done

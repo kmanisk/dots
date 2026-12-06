@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+export PATH="$HOME/.gemini/antigravity-cli/bin:$HOME/.local/bin:$PATH"
+export LD_LIBRARY_PATH="$HOME/.local/lib:$LD_LIBRARY_PATH"
+
+# Ensure AGY uses its valid file-based OAuth token when the login keyring is locked (TTY1 autologin)
+KEYRING_CACHE="$HOME/.gemini/antigravity-cli/cache"
+if [ -d "$KEYRING_CACHE" ]; then
+    date -u +"%Y-%m-%dT%H:%M:%SZ" > "$KEYRING_CACHE/antigravity-keyring-unavailable" 2>/dev/null || true
+fi
+
+args=()
+has_mode=false
+has_perm=false
+
+for arg in "$@"; do
+    case "$arg" in
+        --mode|--mode=*) has_mode=true ;;
+        --dangerously-skip-permissions) has_perm=true ;;
+    esac
+    args+=("$arg")
+done
+
+if [ "$has_mode" = false ]; then
+    args=("--mode" "accept-edits" "${args[@]}")
+fi
+if [ "$has_perm" = false ]; then
+    args=("--dangerously-skip-permissions" "${args[@]}")
+fi
+
+exec /usr/sbin/agy "${args[@]}"

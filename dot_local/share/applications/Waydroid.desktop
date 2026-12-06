@@ -3,7 +3,7 @@ Type=Application
 Name=Waydroid
 GenericName=Android Container
 Comment=Start Waydroid session and open the full Android UI.
-Exec=waydroid-launcher
+Exec=waydroid-menu start
 TryExec=waydroid-launcher
 Icon=waydroid
 Categories=X-WayDroid-App;Utility;
@@ -12,10 +12,10 @@ X-Purism-FormFactor=Workstation;Mobile;
 
 [Desktop Action restart]
 Name=Restart Waydroid
-Exec=waydroid-restart
+Exec=waydroid-menu restart
 Icon=waydroid
 
 [Desktop Action stop]
 Name=Stop Waydroid
-Exec=waydroid-stop
+Exec=waydroid-menu stop
 Icon=waydroid

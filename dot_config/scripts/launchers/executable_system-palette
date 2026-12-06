@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# On-demand static command palette; no Python startup or evaluation of menu text.
+set -euo pipefail
+BIN="$HOME/.local/bin"
+keys=() labels=() offsets=() counts=() commands=()
+add() {
+    keys+=("$1"); labels+=("$2"); shift 2
+    offsets+=("${#commands[@]}"); counts+=("$#"); commands+=("$@")
+}
+add theme 'Appearance / Change theme' "$BIN/rofi-theme"
+add import 'Appearance / Import theme' footclient --hold "$BIN/theme-import"
+add wallpaper 'Appearance / Next wallpaper' "$BIN/theme-wallpaper" next
+add games 'Gaming / Launch game' "$BIN/rofi-games"
+add nvidia 'Gaming / NVIDIA GPU features and profiles' footclient --hold "$BIN/nvidia-game" status
+add windows 'Gaming / Windows VM' "$BIN/rofi-windows"
+add emoji 'System / Emoji picker' "$BIN/emoji-picker"
+add audio 'Audio / Speaker DSP' "$BIN/rofi-speaker-dsp"
+add mixer 'Audio / Volume mixer' pavucontrol
+add bluetooth 'Audio / Bluetooth' footclient --hold bluetui
+add network 'Network / Connections' "$BIN/rofi-network"
+add files 'System / File manager' thunar "$HOME"
+add packages 'System / Package manager' footclient --hold "$BIN/pkg"
+add diagnostics 'System / Recovery and health checks' footclient --hold "$BIN/system-recovery" check
+add recovery 'System / Backup instructions' footclient --hold "$BIN/system-recovery" --help
+add development 'Development / Open terminal' footclient fish
+add dev-logs 'Development / Build logs and exit status' footclient --hold "$BIN/dev-run" --list
+add editor 'Development / Zed' zed
+add power-status 'Power / Current hardware profile' footclient --hold "$BIN/power-mode" status
+add power-battery 'Power / Battery - Quiet 60 Hz' footclient --hold "$BIN/power-mode" battery
+add power-daily 'Power / Daily - Balanced 165 Hz' footclient --hold "$BIN/power-mode" daily
+add power-dev 'Power / Development - Balanced 165 Hz' footclient --hold "$BIN/power-mode" development
+add power-gaming 'Power / Gaming - Performance 165 Hz' footclient --hold "$BIN/power-mode" gaming
+add power-night 'Power / Night - Quiet 60 Hz' footclient --hold "$BIN/power-mode" night
+add power-auto 'Power / Match current AC or battery state' footclient --hold "$BIN/power-mode" auto
+add keys 'System / Keyboard shortcuts' "$BIN/rofi-cheatsheet"
+
+if [[ $# == 1 && "$1" == --list ]]; then
+    for i in "${!keys[@]}"; do printf '%s\t%s\n' "${keys[i]}" "${labels[i]}"; done
+    exit 0
+fi
+if [[ $# == 2 && "$1" == --run ]]; then
+    needle=$2; field=key
+elif [[ $# == 0 ]]; then
+    needle=$(printf '%s\n' "${labels[@]}" | "$BIN/foto-menu" --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --prompt='System ❯ ' --width=53 --override=main.image-size-ratio=0) || exit 0
+    [[ -n "$needle" ]] || exit 0
+    field=label
+else
+    printf '%s\n' 'Usage: system-palette [--list | --run ACTION]' >&2
+    exit 2
+fi
+for i in "${!keys[@]}"; do
+    if [[ "$field" == key && "${keys[i]}" == "$needle" || "$field" == label && "${labels[i]}" == "$needle" ]]; then
+        exec "${commands[@]:offsets[i]:counts[i]}"
+    fi
+done
+printf '%s\n' 'Unknown action' >&2
+exit 2

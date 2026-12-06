@@ -153,8 +153,23 @@ if ! systemctl is-active --quiet ananicy-cpp.service 2>/dev/null; then
     gamemode_command=(gamemoderun)
 fi
 
-# --- sway gaming mode ---
+previous_scale=''
+scale_changed=0
+restore_scale() {
+    if [ "$scale_changed" -eq 1 ] && [ -n "$previous_scale" ]; then
+        swaymsg output '*' scale "$previous_scale" >/dev/null 2>&1 || true
+    fi
+}
+
+# --- sway scale bypass & gaming mode ---
 if [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1; then
+    current_scale=$(swaymsg -t get_outputs 2>/dev/null | jq -r '.[] | select(.active) | .scale' | head -n1)
+    if [ -n "$current_scale" ] && awk -v s="$current_scale" 'BEGIN { exit !(s > 1.01 || s < 0.99) }'; then
+        previous_scale="$current_scale"
+        if swaymsg output '*' scale 1.0 >/dev/null 2>&1; then
+            scale_changed=1
+        fi
+    fi
     swaymsg 'mode "gaming"' >/dev/null 2>&1 || true
 fi
 cleanup() {
@@ -179,6 +194,7 @@ cleanup() {
                 "$vcfg" 2>/dev/null || true
         fi
     done
+    restore_scale
     if [ -n "${SWAYSOCK:-}" ] && command -v swaymsg >/dev/null 2>&1; then
         swaymsg 'mode "default"' >/dev/null 2>&1 || true
     fi

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Stop Windows
+Comment=Gracefully shut down the Windows virtual machine
+Exec=nano11 stop
+TryExec=nano11
+Icon=distributor-logo-windows
+Terminal=false
+Categories=System;Emulator;
+StartupNotify=false
+NoDisplay=false

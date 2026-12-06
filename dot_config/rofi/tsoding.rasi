@@ -6,8 +6,8 @@
  * accent chip for the selection. Sharp corners everywhere, per the system.rasi
  * invariant; colors stay dynamic through system.rasi.
  *
- * Sizing note: rofi is GTK, so GDK_DPI_SCALE=1.35 and the 1.2 compositor scale
- * both apply. Nominal 8pt below renders at roughly 17px line height, and all
+ * Sizing note: rofi inherits the current GTK DPI default and compositor scale.
+ * Nominal 8pt below renders at roughly 17px line height, and all
  * thirteen bang hints fit on one row at 1920px. Do not raise these sizes
  * without re-checking that the hint strip still fits.
  */
@@ -16,7 +16,7 @@
 configuration {
     sort:           true;
     sorting-method: "fzf";
-    matching:       "fuzzy";
+    matching:       "normal";
     show-icons:     false;
 }
 

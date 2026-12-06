@@ -73,7 +73,7 @@
     "BASE0C": "#22d3ee",
     "BASE0D": "#60a5fa",
     "BASE0E": "#ec4899",
-    "BASE0F": "#8b5a2b"
+    "BASE0F": "#9b6430"
   },
   "base_30": {
     "baby_pink": "#ec4899",
@@ -219,7 +219,7 @@
       "BASE0C": "#22d3ee",
       "BASE0D": "#60a5fa",
       "BASE0E": "#ec4899",
-      "BASE0F": "#8b5a2b"
+      "BASE0F": "#9b6430"
     }
   },
   "schema": 1,
@@ -248,10 +248,9 @@
     "author": "richfeather-cpu",
     "branch": "main",
     "commit": "3bf1ec9eadcab3fb097161504cea303f9c19bec8",
-    "imported_at": "2026-11-01T01:59:20.351292",
+    "imported_at": "2026-11-02T23:28:07.750127",
     "provider": "omarchy",
-    "registry": "https://omarchy.org/themes/",
-    "registry_listed": true,
+    "registry_listed": false,
     "repository": "https://github.com/richfeather-cpu/omarchy-buddha-theme"
   },
   "type": "dark"

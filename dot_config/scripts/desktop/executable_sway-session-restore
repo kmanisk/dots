@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""sway-session-restore: on-demand Sway session restore. No daemon, stdlib only.
+
+Usage: sway-session-restore [--all] [--dry-run] [--quiet] [--terminal-shells] [--wait-ready[=SECS]]
+  --all         restore every saved workspace, land on saved focused workspace
+  --terminal-shells  accepted for compatibility; terminal windows always restore as clean shells
+  bare          restore the file matching the focused workspace
+  --dry-run     print actions without launching
+  --quiet       no desktop notification (status still goes to stdout/journal)
+  --wait-ready  bounded wait (default 5s) for Sway IPC before restoring,
+                then exit. Never blocks startup indefinitely.
+
+Reads ~/.config/sway/session/session.json (falls back to session.json.prev,
+backups, and legacy workspace_*.json files). Missing/malformed sessions are
+handled gracefully with exit 0 so Sway startup is never blocked. Applications
+already running are never duplicated. Exits after completing.
+"""
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SAVE_DIR = Path.home() / ".config" / "sway" / "session"
+SESSION = SAVE_DIR / "session.json"
+PREV = SAVE_DIR / "session.json.prev"
+BACKUP_DIR = SAVE_DIR / "backups"
+STEAM_KILLED = SAVE_DIR / "steam_was_killed"
+NL_STATE = Path.home() / ".config" / "nightlight_state"
+BAR_STATE = Path.home() / ".local" / "state" / "sway" / "bar_state"
+TOGGLE_NL = Path.home() / ".local" / "bin" / "toggle-nightlight"
+
+
+def log(msg):
+    print(f"[session] {msg}", flush=True)
+
+
+def runtime_dir():
+    d = os.environ.get("XDG_RUNTIME_DIR")
+    if d:
+        return Path(d)
+    return Path(f"/run/user/{os.getuid()}")
+
+
+def discover_socket():
+    tried = []
+    for cand in (os.environ.get("SWAYSOCK"), os.environ.get("I3SOCK")):
+        if cand:
+            tried.append(cand)
+    try:
+        tried.extend(sorted((str(p) for p in runtime_dir().glob("sway-ipc.*.sock")), reverse=True))
+    except OSError:
+        pass
+    for sock in tried:
+        if not sock:
+            continue
+        try:
+            subprocess.check_output(
+                ["swaymsg", "-s", sock, "-t", "get_version"],
+                stderr=subprocess.DEVNULL, timeout=5)
+            os.environ["SWAYSOCK"] = sock
+            return sock
+        except Exception:
+            continue
+    return None
+
+
+def msg(sock, *args):
+    try:
+        out = subprocess.check_output(
+            ["swaymsg", "-s", sock, "-t", *args],
+            stderr=subprocess.DEVNULL, timeout=10)
+        return json.loads(out)
+    except Exception:
+        return None
+
+
+def run(sock, command):
+    try:
+        subprocess.call(["swaymsg", "-s", sock, command],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=10)
+    except Exception:
+        pass
+
+
+def current_classes(sock):
+    """Classes/app_ids of windows actually present (nodes with a window).
+
+    Ghost containers (app_id but no window/pid) must NOT count.
+    """
+    tree = msg(sock, "get_tree") or {}
+    found = set()
+    multi_counts = {}
+    stack = [tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, dict):
+            if n.get("window") or n.get("pid"):
+                props = n.get("window_properties", {}) or {}
+                for k in ("class", "instance"):
+                    if props.get(k):
+                        found.add(str(props[k]).lower())
+                if n.get("app_id"):
+                    app_id = str(n["app_id"]).lower()
+                    found.add(app_id)
+                    if app_id in {"foot", "footclient", "alacritty", "ghostty", "kitty"}:
+                        key = "footclient" if app_id == "foot" else app_id
+                        multi_counts[key] = multi_counts.get(key, 0) + 1
+            stack.extend(n.get("nodes", []) + n.get("floating_nodes", []))
+    return found, multi_counts
+
+
+def clean_ghosts(sock, only_ws=None):
+    """Kill dead placeholder containers: app identity but NO live view
+    (no pid, no X11 window) and no swallows."""
+    tree = msg(sock, "get_tree") or {}
+    victims = []
+    stack = [(tree, None)]
+    while stack:
+        n, ws = stack.pop()
+        if isinstance(n, dict):
+            if n.get("type") == "workspace":
+                ws = str(n.get("num") or n.get("name"))
+            if (not n.get("window") and not n.get("pid") and not n.get("swallows")
+                    and (n.get("app_id") or (n.get("window_properties") or {}).get("class"))
+                    and n.get("type") not in ("workspace", "output", "root")
+                    and (only_ws is None or ws in only_ws)):
+                victims.append(n.get("id"))
+            for c in n.get("nodes", []) + n.get("floating_nodes", []):
+                stack.append((c, ws))
+    for cid in victims:
+        run(sock, f'[con_id="{cid}"] kill')
+    return len(victims)
+
+
+def valid_entries(entries):
+    return isinstance(entries, list) and bool(entries) and all(
+        isinstance(e, dict) and isinstance(e.get("command"), list)
+        and bool(e["command"]) and all(isinstance(a, str) and "\0" not in a for a in e["command"])
+        and bool(e["command"][0])
+        and isinstance(e.get("working_directory", ""), str)
+        for e in entries
+    )
+
+
+def valid_workspace(ws):
+    return isinstance(ws, str) and re.fullmatch(r"[0-9]+", ws) is not None
+
+
+def load_session():
+    """Returns (workspaces_dict, source, focused_ws, system_state) or (None, reason, None, None)."""
+    candidates = [
+        (SESSION, "session.json"),
+        (PREV, "session.json.prev (rollback)"),
+    ]
+    if BACKUP_DIR.exists():
+        for b in sorted(BACKUP_DIR.glob("session-*.json"), reverse=True):
+            candidates.append((b, f"backup {b.name}"))
+
+    for path, source_name in candidates:
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        ws = data.get("workspaces")
+        if not isinstance(ws, dict) or not ws or not all(
+            valid_workspace(k) and valid_entries(v) for k, v in ws.items()
+        ):
+            continue
+        focused_ws = data.get("focused_workspace")
+        if not valid_workspace(focused_ws):
+            focused_ws = None
+        sys_state = data.get("system_state") if isinstance(data.get("system_state"), dict) else {}
+        return ws, source_name, focused_ws, sys_state
+
+    # Legacy fallback
+    legacy = {}
+    for f in sorted(SAVE_DIR.glob("workspace_*.json")):
+        try:
+            entries = json.loads(f.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if valid_workspace(f.stem.split("_", 1)[1]) and valid_entries(entries):
+            legacy[f.stem.split("_", 1)[1]] = entries
+    if legacy:
+        return legacy, "legacy workspace files", None, {}
+
+    return None, "no saved session", None, {}
+
+
+def night_light_enabled():
+    """Read applied wl-gammarelay temperature, not daemon presence."""
+    try:
+        result = subprocess.check_output(
+            ["busctl", "--user", "get-property", "rs.wl-gammarelay", "/",
+             "rs.wl.gammarelay", "Temperature"],
+            stderr=subprocess.DEVNULL, timeout=2, text=True).split()
+        if len(result) == 2 and result[0] == "q":
+            return int(result[1]) < 6500
+    except (OSError, subprocess.CalledProcessError,
+            subprocess.TimeoutExpired, ValueError):
+        pass
+    try:
+        preference = NL_STATE.read_text().strip().lower()
+        if preference in ("on", "1"):
+            return True
+        if preference in ("off", "0", "disabled"):
+            return False
+    except OSError:
+        pass
+    return None
+
+
+def current_desktop_state(sock):
+    """Live desktop state from authoritative sources."""
+    cur = {"night_light": None, "bottom_bar": None}
+    try:
+        cur["night_light"] = night_light_enabled()
+    except Exception:
+        pass
+    try:
+        cfg = msg(sock, "get_bar_config", "bar-0")
+        if isinstance(cfg, dict) and cfg.get("mode"):
+            cur["bottom_bar"] = cfg["mode"] == "dock"
+        else:
+            try:
+                cur["bottom_bar"] = BAR_STATE.read_text().strip().lower() in (
+                    "true", "1", "shown", "on")
+            except OSError:
+                pass
+    except Exception:
+        pass
+    return cur
+
+
+def valid_flag(sub):
+    return isinstance(sub, dict) and isinstance(sub.get("enabled"), bool)
+
+
+def restore_system_state(sock, saved, dry):
+    """Idempotent desktop-state restore."""
+    try:
+        cur = current_desktop_state(sock)
+    except Exception:
+        log("invalid: desktop state unreadable, keeping current")
+        return False
+    changed = False
+    try:
+        nl = saved.get("night_light")
+        if valid_flag(nl) and cur["night_light"] is not None:
+            if nl["enabled"] != cur["night_light"]:
+                want = "on" if nl["enabled"] else "off"
+                if dry:
+                    print(f"night-light: set {want}")
+                else:
+                    subprocess.call([str(TOGGLE_NL), want, "--silent"],
+                                    stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, timeout=15)
+                    log(f"night-light: {want}")
+                changed = True
+        elif "night_light" in saved:
+            log("invalid: night-light state ignored, keeping current")
+
+        bar = saved.get("bottom_bar")
+        if valid_flag(bar) and cur["bottom_bar"] is not None:
+            if bar["enabled"] != cur["bottom_bar"]:
+                mode = "dock" if bar["enabled"] else "invisible"
+                word = "shown" if bar["enabled"] else "hidden"
+                if dry:
+                    print(f"bottom-bar: set {word}")
+                else:
+                    run(sock, f"bar bar-0 mode {mode}")
+                    try:
+                        BAR_STATE.parent.mkdir(parents=True, exist_ok=True)
+                        BAR_STATE.write_text("true" if bar["enabled"] else "false")
+                    except OSError:
+                        pass
+                    log(f"bottom-bar: {word}")
+                changed = True
+        elif "bottom_bar" in saved:
+            log("invalid: bottom-bar state ignored, keeping current")
+    except Exception as e:
+        log(f"invalid: desktop restore failed ({e}), continuing")
+    return changed
+
+
+def restore_ws(sock, ws, entries, present, multi_present, dry, steam_killed=False):
+    MULTI_INSTANCE = {"alacritty", "ghostty", "foot", "footclient", "kitty"}
+    launched = 0
+    for e in entries:
+        cmd = e.get("command", []) if isinstance(e, dict) else []
+        if not isinstance(cmd, list) or not cmd:
+            continue
+        base = Path(cmd[0]).name.lower()
+
+        # Terminal invariant: all terminal windows restore strictly as clean,
+        # interactive shells. Never automatically resume CLI processes or agents.
+        if base in MULTI_INSTANCE:
+            cmd = [cmd[0]]
+
+        # Never resurrect a deliberately killed Steam.
+        if "steam" in base and steam_killed:
+            continue
+
+        key = "brave" if "brave" in base else base
+        if base in MULTI_INSTANCE:
+            count_key = "footclient" if base == "foot" else base
+            if multi_present.get(count_key, 0) > 0:
+                multi_present[count_key] -= 1
+                continue
+        else:
+            if any(key in c or base in c for c in present):
+                continue
+
+        workdir = e.get("working_directory") or str(Path.home())
+        if not Path(workdir).is_dir():
+            workdir = str(Path.home())
+
+        if base in MULTI_INSTANCE and workdir == "/":
+            workdir = str(Path.home())
+
+        if base in {"foot", "footclient"}:
+            launch = [cmd[0], "-D", workdir]
+            line = shlex.join(launch)
+        else:
+            line = shlex.join(cmd)
+            if workdir != str(Path.home()):
+                line = f"cd -- {shlex.quote(workdir)} && exec {line}"
+
+        exec_cmd = f"workspace number {ws}; exec --no-startup-id {line}"
+        if dry:
+            print(exec_cmd)
+        else:
+            run(sock, exec_cmd)
+        present.add(base)
+        launched += 1
+    return launched
+
+
+def main():
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(__doc__.strip())
+        return 0
+    args = sys.argv[1:]
+    dry = "--dry-run" in args
+    quiet = "--quiet" in args
+    wait_secs = 0
+    for a in args:
+        if a == "--wait-ready":
+            wait_secs = 5
+        elif a.startswith("--wait-ready="):
+            try:
+                wait_secs = min(max(int(a.split("=", 1)[1]), 0), 30)
+            except ValueError:
+                wait_secs = 5
+
+    sock, waited = None, 0.0
+    if wait_secs:
+        deadline = time.monotonic() + wait_secs
+        while time.monotonic() < deadline:
+            sock = discover_socket()
+            if sock and msg(sock, "get_workspaces") is not None:
+                break
+            sock = None
+            time.sleep(0.2)
+        waited = wait_secs - max(deadline - time.monotonic(), 0.0)
+    else:
+        sock = discover_socket()
+    if not sock:
+        log("no running Sway session, nothing restored")
+        return 0
+
+    workspaces, source, focused_saved, sys_state = load_session()
+
+    # Cold-boot fallback: only when NO saved session exists at all
+    if source == "no saved session":
+        if "--all" in args and not dry:
+            present, _ = current_classes(sock)
+            total = 0
+            if not any(t in c for c in present for t in ("foot", "footclient")):
+                run(sock, "workspace number 1; exec --no-startup-id footclient")
+                total += 1
+            if not any(b in c for b in present for b in ("brave", "firefox", "librewolf")):
+                run(sock, "workspace number 2; exec --no-startup-id brave-origin")
+                total += 1
+            run(sock, "workspace number 1")
+            log(f"cold-boot defaults initialized ({total} application(s))")
+        else:
+            log("no saved session, nothing restored")
+        return 0
+
+    if workspaces is None:
+        log(f"{source}, nothing restored")
+        return 0
+
+    if "--all" in args:
+        targets = sorted(workspaces.items())
+    else:
+        all_ws = msg(sock, "get_workspaces") or []
+        focused = next((str(w.get("num") or w.get("name"))
+                        for w in all_ws if w.get("focused")), None)
+        targets = [(focused, workspaces[focused])] if focused in workspaces else []
+
+    if not targets:
+        log("skipped: no matching workspace session")
+        return 0
+
+    if "--all" in args:
+        if sys_state:
+            restore_system_state(sock, sys_state, dry)
+
+    if not dry:
+        scope = None if "--all" in args else {w for w, _ in targets}
+        ghosts = clean_ghosts(sock, scope)
+        if ghosts:
+            log(f"cleaned {ghosts} ghost container(s)")
+
+    present, multi_present = current_classes(sock)
+    steam_killed = STEAM_KILLED.exists()
+    total = 0
+    for ws, entries in targets:
+        total += restore_ws(sock, ws, entries, present, multi_present, dry, steam_killed)
+
+    if "--all" in args and not dry:
+        target_focus = focused_saved or "1"
+        run(sock, f"workspace number {target_focus}")
+
+    if dry:
+        log(f"dry-run from {source}: {total} launch(es) planned")
+    elif total:
+        log(f"restored {total} application(s) from {source}"
+            + (f" (ipc ready after {waited:.1f}s)" if wait_secs else ""))
+        if not quiet:
+            try:
+                subprocess.call(["notify-send", "-i", "view-restore",
+                                 "Sway Session",
+                                 f"Restored {total} application(s)"],
+                                timeout=5)
+            except Exception:
+                pass
+    else:
+        log("skipped: all saved applications already running")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

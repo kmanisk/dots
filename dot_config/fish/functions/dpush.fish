@@ -1,12 +1,8 @@
-function dpush --description "Interactive commit and push dotfiles"
-    echo "Starting automation..."
-    cd ~/.local/share/chezmoi
-    git add .
-    read -P "Enter commit message: " msg
-    if test -z "$msg"
-        set msg "update dotfiles"
+function dpush --description 'Prompt for a commit message and publish staged dotfiles'
+    if test (count $argv) -gt 0
+        dall $argv
+        return $status
     end
-    git commit -m "$msg"
-    git push -u origin master
-    cd -
+    read -P 'Enter commit message: ' msg; or return $status
+    dall "$msg"
 end

@@ -1,31 +1,27 @@
-# tufdots Reference & Machine Details
+# Workstation quick reference
 
-Detailed machine specifications, architecture, and keybindings for the ASUS TUF Gaming F16 (CachyOS + Sway).
+For current machine state, use [SYSTEM_CONTEXT.md](SYSTEM_CONTEXT.md) and live diagnostics. For all keyboard mappings, use [docs/system/desktop/xremap.md](desktop/xremap.md) and [docs/system/desktop/sway.md](desktop/sway.md). Do not infer runtime state from older audits.
 
----
+| Chord | Action |
+| --- | --- |
+| Alt+Enter | Foot terminal |
+| Super+Enter | System palette |
+| Alt+Space | Patched Foto application launcher (via fuzzel compatibility wrapper) |
+| Super+b | Brave Origin |
+| Caps+e | Steam background workspace |
+| Caps+w | Process picker |
+| Caps+Tab | Windows start/reconnect/focus |
+| Alt+Shift+w | Windows management |
+| Caps+c / Super+v | Foot clipboard TUI |
+| Super+? | Interactive cheatsheet |
+| Caps+Space | Fullscreen clipboard only, including games |
+| Caps+Enter | Save screenshot |
+| Super+Shift+w | Next wallpaper |
 
-## Machine Contract
+Google Drive: `~/Cloud/GoogleDrive`, on-demand systemd automount, 120-second idle timeout. Commands: `gdrive status`, `gdrive up`, `gdrive down`. See [docs/system/storage/rclone.md](storage/rclone.md).
 
-* **Display:** `eDP-1` (1920×1200 @ 165Hz native 1:1)
-* **GPU Architecture:** Direct dGPU MUX (`AsusMuxDgpu`) — RTX 5050 Mobile directly drives eDP-1 with uncapped FPS (Hybrid mode supported via `supergfxctl`)
-* **Storage:** NVMe Btrfs root + `/mnt/Games` dedicated game filesystem
-* **Audio:** Native PipeWire 1.6.9 + WirePlumber 0.5 (100% daemonless), `ghelper-audio` (MicStudio v1.0.0: DPDFNet neural suppression + 27 voice models), ASUS TUF DAX3 Speaker DSP (`Dolby_Speaker.irs`), and Dolby Headphones
-* **Boot:** UEFI → Dark Souls GRUB → Dark Souls Plymouth → TTY1 autologin → Sway
-
----
-
-## Keybindings (Essentials)
-
-| Key | Action |
-|---|---|
-| `Win + Return` | Terminal (Alacritty) |
-| `Ctrl + Space` / `Alt + \`` | Scratchpad terminal dropdown |
-| `Win + n` | Scratchpad notes dropdown (`nvim ~/notes.md`) |
-| `Win + m` | Spotify scratchpad dropdown |
-| `Win + d` / `Alt + Space` | App launcher (Fuzzel) |
-| `Win + b` | Web browser (Brave) |
-| `Alt + Shift + S` / `Win + g` | Steam workspace (Workspace 3) |
-| `Win + 4` | Games workspace (CS2 / Steam, tiled) |
-| `Win + Shift + u / i / o / p` | Move window to ws 1–4 and follow |
-| `Alt + Shift + n` | Night light toggle |
-| `Ctrl + Alt + Del` | Emergency game kill switch |
+```sh
+agent-context system
+sway-check
+system-residency-audit
+```
