@@ -30,6 +30,15 @@ def readable(fg,bg,floor=4.5):
             return max(options,key=lambda c:contrast(c,bg))
     return max(("#000000","#ffffff"),key=lambda c:contrast(c,bg))
 
+def selection_colors(colors):
+    """Menu-only focus roles; never mutate the authored palette."""
+    result = dict(colors)
+    selected = readable(result["selection"], result["background"], 3.0)
+    result["selection"] = selected
+    for role in ("selection-text", "selection-match"):
+        result[role] = readable(result[role], selected, 4.5)
+    return result
+
 TEXT = ("fg","white","muted","base03","base04","grey_fg","grey_fg2","accent",
         "red","orange","yellow","sun","green","vibrant_green","cyan","teal",
         "blue","nord_blue","purple","dark_purple","pink","baby_pink")

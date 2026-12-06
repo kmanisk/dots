@@ -1,5 +1,9 @@
 # System Change Log
 
+## 2026-12-06 — Shared menu selection contrast
+
+Moved the focus contrast guard into the common theme compiler, unified Rofi selection overrides and corrected GTK split-picker focused text. Verified every installed palette, six regression tests, Rofi parser coverage and actual Foto/Fuzzel/Rofi selection rendering. No desktop reload, theme switch or new daemon.
+
 **2026-12-06 GSR pause/resume notifications (deployed):** Direct recording initializes paused=false in the per-recording runtime state. Alt+P sends explicit native IPC set-paused true/false, updates the state only after successful acknowledgement, and shows Recording paused or Recording resumed instead of the generic toggle message. State resets on each recording; no extra resident process. Temporary live AV1/AAC capture passed start, pause, resume, stop and ffprobe; Mako notifications 566-569 confirmed all four distinct titles. Temporary media removed, recorder idle with no processes. Native GUI capture retains its own pause control. Physical keypress not injected. Source/live parity and syntax passed. Backup: ~/.local/state/gsr-pause-state-nxknqtbk/.
 
 **2026-12-06 GSR configuration-only GUI (deployed):** Alt+V and Caps+8 overlay shortcuts retired, with cheatsheet entries removed. Fish command gsr-config opens or closes the idle native UI. Alt+R/Caps+9 and Alt+P unchanged; Caps+8 is unassigned. Prior live GUI launch/close, watched xremap inode and zero idle recorder processes verified. Unsupported-profile messages now point to gsr-config. Supersedes earlier overlay hotkey entries. Backup: ~/.local/state/gsr-fish-config-lvrwqrwi/.

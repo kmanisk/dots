@@ -88,8 +88,8 @@ class Picker:
             .heading { color: %(match)s; font-size: 19px; font-weight: bold; }
             .detail { background: %(background)s; border-left: 1px solid %(selection)s; padding-left: 12px; }
             treeview.view { background: %(background)s; color: %(text)s; border: none; }
-            treeview.view:selected { background: %(selection)s; color: %(match)s; }
-            treeview.view:selected:focus { background: %(selection)s; color: %(match)s; }
+            treeview.view:selected { background: %(selection)s; color: %(selection-text)s; }
+            treeview.view:selected:focus { background: %(selection)s; color: %(selection-text)s; }
             scrollbar { background: %(background)s; }
             scrollbar slider { background: %(selection)s; border-radius: 0; min-width: 3px; }
             separator { background: %(selection)s; min-height: 1px; }

@@ -96,8 +96,8 @@ element {
 }
 
 element selected {
-    background-color:    @background-alt;
-    text-color:          @foreground;
+    background-color:    @selected-background;
+    text-color:          @selected-foreground;
     border:              0px;
     border-radius:       0px;
 }

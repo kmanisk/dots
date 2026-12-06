@@ -36,7 +36,9 @@
     foreground-alt:      @gruvbox-fg4;
     accent:              {{accent}};
     accent-bright:       {{base0a}};
-    selected-foreground: {{selected_fg}};
+    selected-background: {{menu_selection_bg}};
+    selected-foreground: {{menu_selection_fg}};
+    selected-match:      {{menu_selection_match}};
     border-col:          @gruvbox-bg2;
     border-focus:        {{accent}};
     urgent:              @gruvbox-red-dark;

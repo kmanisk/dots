@@ -98,15 +98,8 @@ def rows(backend):
         _write_detail_cache(fresh)
     return result
 
-def selection_colors(colors):
-    """Keep palette identity, but make keyboard focus visibly distinct."""
-    result = dict(colors)
-    background = result["background"]
-    selected = legibility.readable(result["selection"], background, 3.0)
-    result["selection"] = selected
-    for role in ("selection-text", "selection-match"):
-        result[role] = legibility.readable(result[role], selected, 4.5)
-    return result
+# Compatibility for older cached palettes and callers.
+selection_colors = legibility.selection_colors
 
 
 def config_text():

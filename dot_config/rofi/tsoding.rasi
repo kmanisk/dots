@@ -78,8 +78,8 @@ element {
 }
 
 element selected {
-    background-color: @accent;
-    text-color:       #1d2021;
+    background-color: @selected-background;
+    text-color:       @selected-foreground;
 }
 
 element-text {

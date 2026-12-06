@@ -98,8 +98,8 @@ element {
 }
 
 element selected {
-    background-color:    transparent;
-    text-color:          @accent;
+    background-color:    @selected-background;
+    text-color:          @selected-foreground;
     border:              0px 0px 1px 0px;
     border-color:        @accent;
     border-radius:       0px;

@@ -115,8 +115,8 @@ element normal.normal {
 }
 
 element selected.normal {
-    background-color: @background-alt;
-    text-color:       @accent-bright;
+    background-color: @selected-background;
+    text-color:       @selected-foreground;
     border:           2px;
     border-color:     @accent;
     border-radius:    0px;

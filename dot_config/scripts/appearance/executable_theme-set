@@ -1031,6 +1031,14 @@ def normalize_palette(theme_data, name):
     r["selection_text"] = explicit.get("selection_foreground", r["fg"])
     r["selection_accent"] = r["accent"]
     legibility.populate_surface_roles(r)
+    # Shared menu roles: Foto, Fuzzel, Rofi and native GTK menu fallbacks.
+    menu = legibility.selection_colors({
+        "background": r["black"], "selection": r["one_bg"],
+        "selection-text": r["surface_fg"], "selection-match": r["surface_accent"],
+    })
+    r.update(menu_selection_bg=menu["selection"],
+             menu_selection_fg=menu["selection-text"],
+             menu_selection_match=menu["selection-match"])
 
     # Add _x no-hash variants
     keys_snapshot = list(r.keys())

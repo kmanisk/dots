@@ -1,5 +1,7 @@
 # Canonical System Context
 
+**2026-12-06 shared menu selection contrast:** The theme compiler now enforces a 3:1 focus surface and 4.5:1 selected text/match for the common Foto/Fuzzel/Rofi and native GTK menu palette. All 330 installed palettes, six regression tests and 14 Rofi configurations passed; real Foto/Fuzzel/Rofi renderer captures confirmed Astral selection #626262. Only menu roles changed, current theme preserved, no new services. Source/live parity and residency audit passed. Supersedes the previous Foto-only guard; see docs/theme/theme-implementation.md and docs/system/desktop/launchers.md.
+
 **2026-12-06 GSR pause/resume notifications (deployed):** Direct recording initializes paused=false in the per-recording runtime state. Alt+P sends explicit native IPC set-paused true/false, updates the state only after successful acknowledgement, and shows Recording paused or Recording resumed instead of the generic toggle message. State resets on each recording; no extra resident process. Temporary live AV1/AAC capture passed start, pause, resume, stop and ffprobe; Mako notifications 566-569 confirmed all four distinct titles. Temporary media removed, recorder idle with no processes. Native GUI capture retains its own pause control. Physical keypress not injected. Source/live parity and syntax passed. Backup: ~/.local/state/gsr-pause-state-nxknqtbk/.
 
 **2026-12-06 GSR configuration-only GUI (deployed):** Alt+V and Caps+8 overlay shortcuts retired, with cheatsheet entries removed. Fish command gsr-config opens or closes the idle native UI. Alt+R/Caps+9 and Alt+P unchanged; Caps+8 is unassigned. Prior live GUI launch/close, watched xremap inode and zero idle recorder processes verified. Unsupported-profile messages now point to gsr-config. Supersedes earlier overlay hotkey entries. Backup: ~/.local/state/gsr-fish-config-lvrwqrwi/.
@@ -486,19 +488,20 @@ The block below is maintained by `scripts/sync-system-context.sh` for every dura
 - GPU mode: `AsusMuxDgpu`.
 - NVIDIA: `NVIDIA GeForce RTX 5050 Laptop GPU`, driver `620.85.02`.
 - Sway: `sway version 1.12`; validation: **not required for this commit**.
-- Active output: `unavailable (no reachable Sway IPC session)`.
-- Persisted generated UI scale: `unavailable`.
-- Sway reload path: raw swaymsg reload.
+- Active output: `eDP-1, 1920x1200 @ 165.004 Hz, scale 1.35, adaptive sync disabled`.
+- Persisted generated UI scale: `1.35`.
+- Sway reload path: `sway-safe-reload` (validates before `swaymsg reload`).
 - Audio: PipeWire `1.6.12`, WirePlumber `0.5.19`.
 - Default audio sink: `alsa_output.pci-0000_00_1f.3.analog-stereo`.
 - Default audio source: `ghelper-audio`.
 - Root mount: `/dev/nvme0n1p6[/@] btrfs /`.
 - Games mount: `/dev/nvme0n1p5 ntfs3 /mnt/Games`.
 - Windows mount: `/dev/nvme0n1p3 ntfs3 /mnt/windows`.
-- Failed systemd units: system `0`, user `5`.
+- Failed systemd units: system `0`, user `0`.
 
 These values are a convenience snapshot for cross-agent context. Exact runtime-sensitive values must still be re-queried before diagnosis or modification.
 <!-- AUTO:SYSTEM_STATE:END -->
+
 
 
 
