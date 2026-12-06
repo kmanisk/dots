@@ -1,15 +1,246 @@
-#!/usr/bin/env bash
-# Existing overlay IPC; cold launch inherits the compositor's session environment.
-set -euo pipefail
-if /usr/bin/gsr-ui-cli status >/dev/null 2>&1; then
-    exec /usr/bin/gsr-ui-cli toggle-show
-fi
-runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-sock="${SWAYSOCK:-}"
-if [[ ! -S "$sock" || ! -O "$sock" ]]; then
-    shopt -s nullglob
-    sockets=("$runtime"/sway-ipc."$(id -u)".*.sock)
-    [[ ${#sockets[@]} -eq 1 && -S "${sockets[0]}" && -O "${sockets[0]}" ]] || exit 1
-    sock="${sockets[0]}"
-fi
-exec /usr/bin/swaymsg -s "$sock" exec --no-startup-id /usr/bin/gsr-ui launch-show
+#!/usr/bin/env python3
+"""One-shot GSR controls; Sway/xremap own the hotkeys."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import stat
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+HOME = Path.home()
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+ROOT = RUNTIME / "gsr-gameplay"
+SOCK = ROOT / "record.sock"
+STATE = ROOT / "state.json"
+UNIT = "gsr-gameplay.service"
+CONFIG = HOME / ".config/gpu-screen-recorder/config_ui"
+
+def run(*args, timeout=10, check=False):
+    return subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=check)
+
+def notify(title, message=""):
+    run("/usr/bin/notify-send", "-a", "GPU Screen Recorder", "-i", "video-display", "-t", "3500", title, message)
+
+def pids(name):
+    return [int(x) for x in run("/usr/bin/pgrep", "-u", str(os.getuid()), "-x", name).stdout.split()]
+
+def sway(*args):
+    path = os.environ.get("SWAYSOCK", "")
+    if not path or not Path(path).is_socket():
+        paths = [p for p in RUNTIME.glob(f"sway-ipc.{os.getuid()}.*.sock") if p.is_socket()]
+        if len(paths) != 1:
+            raise RuntimeError("Sway socket unavailable")
+        path = str(paths[0])
+    return run("/usr/bin/swaymsg", "-s", path, "-r", *args, check=True)
+
+def ui_status():
+    result = run("/usr/bin/gsr-ui-cli", "recording-status", timeout=8)
+    if result.returncode == 0:
+        return result.stdout.strip()
+    if pids("gsr-ui"):
+        raise RuntimeError("UI IPC unavailable; cannot safely change capture state")
+    return "not running"
+
+def close_idle_ui():
+    state = ui_status()
+    if state == "not running":
+        return
+    if state != "idle":
+        raise RuntimeError("Native recorder active; stop it first")
+    for pid in pids("gsr-ui"):
+        if Path(f"/proc/{pid}/exe").resolve() == Path("/usr/bin/gsr-ui"):
+            os.kill(pid, signal.SIGTERM)
+    for _ in range(30):
+        if not pids("gsr-ui"):
+            return
+        time.sleep(.1)
+    raise RuntimeError("Idle recorder UI did not close")
+
+def active():
+    return run("/usr/bin/systemctl", "--user", "show", UNIT, "-p", "ActiveState", "--value").stdout.strip() in ("active", "activating", "deactivating", "reloading")
+
+def ipc(command, timeout=10, *args):
+    return run("/usr/bin/gsr-cli", "-ipc", str(SOCK), command, *args, timeout=timeout)
+
+def focused_monitor():
+    outputs = [x for x in json.loads(sway("-t", "get_outputs").stdout) if x["active"]]
+    ws = next((x for x in json.loads(sway("-t", "get_workspaces").stdout) if x["focused"]), {})
+    if any(x["name"] == ws.get("output") for x in outputs):
+        return ws["output"], ws
+    if len(outputs) == 1:
+        return outputs[0]["name"], ws
+    raise RuntimeError("Cannot identify focused monitor")
+
+def game_title(ws):
+    if ws.get("num") != 4:
+        return ""
+    def find(node):
+        if node.get("focused") and node.get("type") in ("con", "floating_con"):
+            return node.get("name") or node.get("app_id") or ""
+        for child in node.get("nodes", []) + node.get("floating_nodes", []):
+            result = find(child)
+            if result:
+                return result
+        return ""
+    name = find(json.loads(sway("-t", "get_tree").stdout))
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", name).strip(" .")[:100]
+
+def profile():
+    cfg = json.loads(CONFIG.read_text())["record"]
+    opt = cfg["record_options"]
+    if (opt["record_area_option"] != "focused_monitor" or opt.get("webcam_source")
+        or cfg.get("custom_script") or cfg.get("save_video_in_game_folder")
+        or opt.get("overclock") or opt.get("low_power_mode") or opt.get("enable_vulkan_video_encoding")):
+        raise RuntimeError("This profile needs the native UI; run gsr-config")
+    tracks = opt["audio_track_item"]
+    if len(tracks) != 1 or tracks[0]["audio_inputs"] != ["device:default_output"]:
+        raise RuntimeError("This audio profile needs the native UI; run gsr-config")
+    monitor, ws = focused_monitor()
+    base = Path(cfg["save_directory"]).expanduser()
+    if not base.is_absolute() or not base.is_dir():
+        raise RuntimeError("Recording destination unavailable")
+    if base.is_relative_to(Path("/mnt/Games")) and not os.path.ismount("/mnt/Games"):
+        raise RuntimeError("Games volume not mounted")
+    title = game_title(ws) if cfg.get("organize_into_folders") == "yes_only_games" else ""
+    folder = base / title if title else base
+    prefix = title if title and cfg.get("name_after_captured_application") == "yes_only_games" else "Recording"
+    container = cfg["container"]
+    if container not in ("mp4", "mkv", "webm"):
+        raise RuntimeError("Unsupported container; use native UI")
+    output = folder / f"{prefix} - {datetime.now():%Y-%m-%d %H-%M-%S-%f}.{container}"
+    mode = opt["framerate_mode"]
+    if mode == "auto":
+        mode = "vfr"
+    if mode not in ("cfr", "vfr"):
+        raise RuntimeError("Unsupported frame rate mode; use native UI")
+    args = ["/usr/bin/gpu-screen-recorder", "-w", monitor, "-c", container,
+            "-a", "default_output", "-ac", opt["audio_codec"],
+            "-cursor", "yes" if opt["record_cursor"] else "no",
+            "-cr", opt["color_range"], "-pixfmt", opt["pixel_format"],
+            "-fm", mode, "-k", opt["codec"], "-encoder", "gpu",
+            "-f", str(opt["fps"]), "-v", "no", "-o", str(output), "-ipc", str(SOCK)]
+    if opt["video_quality"] == "custom":
+        args += ["-bm", "cbr", "-q", str(opt["video_bitrate"])]
+    else:
+        args += ["-q", opt["video_quality"]]
+    if opt["change_video_resolution"]:
+        args += ["-s", f'{opt["video_width"]}x{opt["video_height"]}']
+    return args, output
+
+def start():
+    args, output = profile()
+    close_idle_ui()
+    if pids("gpu-screen-reco"):
+        raise RuntimeError("Another recorder process is active")
+    if SOCK.exists():
+        if not SOCK.is_socket() or SOCK.stat().st_uid != os.getuid():
+            raise RuntimeError("Unexpected recorder IPC path")
+        SOCK.unlink()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if output.exists():
+        raise RuntimeError("Output already exists")
+    STATE.write_text(json.dumps({"output": str(output), "paused": False}))
+    result = run("/usr/bin/systemd-run", "--user", "--collect", "--unit", UNIT,
+                 "--property=Type=exec", "--property=KillSignal=SIGINT",
+                 "--property=TimeoutStopSec=120s", "--", *args, timeout=15)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Recorder launch failed")
+    for _ in range(60):
+        if SOCK.is_socket() and ipc("status", 2).returncode == 0 and output.exists() and output.stat().st_size > 0:
+            notify("Recording started", f"{output.parent.name} | {args[args.index('-f')+1]} FPS")
+            return
+        if not active():
+            raise RuntimeError("Recorder exited; see journalctl --user -u gsr-gameplay")
+        time.sleep(.2)
+    raise RuntimeError("Recording startup not confirmed; Alt+R stops an active recorder")
+
+def stop():
+    result = ipc("stop", 180)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Recorder did not confirm save")
+    output = Path(json.loads(STATE.read_text())["output"])
+    if not output.is_file() or output.stat().st_size == 0:
+        raise RuntimeError("Recorder stopped but saved file could not be verified")
+    notify("Recording ended", f"{output.name} ({output.stat().st_size / 1048576:.0f} MiB)")
+    STATE.unlink(missing_ok=True)
+
+def pause_recording():
+    state = json.loads(STATE.read_text())
+    if type(state.get("paused")) is not bool:
+        raise RuntimeError("Pause state unavailable; stop and start a new recording")
+    paused = not state["paused"]
+    result = ipc("set-paused", 10, "true" if paused else "false")
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Pause command failed")
+    state["paused"] = paused
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state))
+    tmp.replace(STATE)
+    notify("Recording paused" if paused else "Recording resumed")
+
+def overlay():
+    if active():
+        notify("Recording active", "Alt+R stops; Alt+P pauses/resumes")
+        return
+    status = ui_status()
+    if status == "idle":
+        close_idle_ui()
+    elif status != "not running":
+        run("/usr/bin/gsr-ui-cli", "toggle-show", check=True)
+    else:
+        response = json.loads(sway("exec --no-startup-id /usr/bin/gsr-ui launch-show").stdout)
+        if not all(x.get("success") for x in response):
+            raise RuntimeError("Cannot launch overlay")
+
+def main():
+    command = sys.argv[1] if len(sys.argv) > 1 else "overlay"
+    if command == "dry-run":
+        print(shlex.join(profile()[0]))
+        return
+    if command == "status":
+        print("engine active" if active() else "engine idle", "| UI:", ui_status())
+        return
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    if ROOT.is_symlink() or ROOT.stat().st_uid != os.getuid() or stat.S_IMODE(ROOT.stat().st_mode) != 0o700:
+        raise RuntimeError("Unsafe runtime directory")
+    with (ROOT / "control.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        if command == "overlay":
+            overlay()
+        elif command == "record":
+            if active():
+                stop()
+            elif ui_status() not in ("idle", "not running"):
+                run("/usr/bin/gsr-ui-cli", "toggle-record", check=True)
+            else:
+                start()
+        elif command == "pause":
+            if active():
+                pause_recording()
+            elif "record" in ui_status().split():
+                run("/usr/bin/gsr-ui-cli", "toggle-pause", check=True)
+            else:
+                notify("No recording active")
+        else:
+            raise RuntimeError("Use overlay, record, pause, status or dry-run")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(str(exc), file=sys.stderr)
+        if len(sys.argv) < 2 or sys.argv[1] not in ("dry-run", "status"):
+            try:
+                notify("GPU Screen Recorder error", str(exc)[:300])
+            except Exception:
+                pass
+        sys.exit(1)

@@ -46,12 +46,13 @@ keymap:
       # Toggle screenshot buffer mode. When enabled, normal fullscreen screenshots are also queued.
       CapsLock-Shift-Space:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/screenshot-buffer", "toggle"]
-      # Toggle GPU Screen Recorder overlay, including in games.
-      CapsLock-8:
-        launch: ["/bin/sh", "-c", "exec \"$HOME/.local/bin/gsr-overlay-toggle\""]
-      # Toggle recording on the running recorder (never start a second instance).
+      # On-demand recorder; existing xremap owns the shortcuts.
       CapsLock-9:
-        launch: ["/usr/bin/gsr-ui-cli", "toggle-record"]
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/gsr-overlay-toggle", "record"]
+      Alt_L-r:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/gsr-overlay-toggle", "record"]
+      Alt_L-p:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/gsr-overlay-toggle", "pause"]
       # Emergency kill game
       CapsLock-r:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/killgame"]

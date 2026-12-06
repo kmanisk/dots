@@ -1,5 +1,7 @@
 # Desktop Theme Orchestration & Live-Reload Architecture
 
+**2026-12-06 recorder shortcut labels:** Keyboard cheatsheet uses Alt+R/Caps+9 for recording and Alt+P for pause/resume, with obsolete overlay entries removed. The native settings UI is launched separately with gsr-config; Foto layout, colors and rendering are unchanged.
+
 **2026-12-06 Foto selection contrast guard (deployed):** The on-demand native theme picker had nearly indistinguishable focused rows in monochrome palettes: Ash's #0d0d0d selection against #121212 background measured 1.037:1. The picker now reuses the existing legibility functions to enforce at least 3:1 selected-surface contrast and 4.5:1 for selected text and search matches, preserving hue where possible and leaving the menu background, normal rows, swatches, authored palettes and generated application colors unchanged. Ash's selected surface is #616161 (3.025:1). Tested all 330 cached themes; minimum selection/text/match contrast 3.0000/4.5009/4.5001. Isolated actual Foto renderer before/after verified distinct selection fill; current live Ash config and source/live parity verified. Four regression tests in scripts/test-foto-picker-contrast.py. No rebuild, daemon, theme switch or browser restart required; takes effect on next picker invocation. Backup and screenshots: ~/.local/state/theme/foto-contrast.lLpHvz/.
 
 ## Native GTK / Brave active-tab coloring (2026-12-06)

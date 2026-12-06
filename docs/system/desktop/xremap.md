@@ -1,5 +1,11 @@
 # xremap keyboard configuration
 
+**2026-12-06 GSR pause/resume notifications (deployed):** Direct recording initializes paused=false in the per-recording runtime state. Alt+P sends explicit native IPC set-paused true/false, updates the state only after successful acknowledgement, and shows Recording paused or Recording resumed instead of the generic toggle message. State resets on each recording; no extra resident process. Temporary live AV1/AAC capture passed start, pause, resume, stop and ffprobe; Mako notifications 566-569 confirmed all four distinct titles. Temporary media removed, recorder idle with no processes. Native GUI capture retains its own pause control. Physical keypress not injected. Source/live parity and syntax passed. Backup: ~/.local/state/gsr-pause-state-nxknqtbk/.
+
+**2026-12-06 GSR configuration-only GUI (deployed):** Alt+V and Caps+8 overlay shortcuts retired, with cheatsheet entries removed. Fish command gsr-config opens or closes the idle native UI. Alt+R/Caps+9 and Alt+P unchanged; Caps+8 is unassigned. Prior live GUI launch/close, watched xremap inode and zero idle recorder processes verified. Unsupported-profile messages now point to gsr-config. Supersedes earlier overlay hotkey entries. Backup: ~/.local/state/gsr-fish-config-lvrwqrwi/.
+
+**2026-12-06 on-demand GPU Screen Recorder (deployed):** Existing xremap owns exact left Alt+V overlay, Alt+R record, Alt+P pause/resume and Caps+8/9 aliases. Idle native UI is closed; the one-shot `~/.local/bin/gsr-overlay-toggle` controller reads the existing record profile and starts the GPU engine only for an active capture in transient `gsr-gameplay.service` with private runtime IPC. Alt+V launches/closes idle UI through Sway; active native recording/replay/stream is preserved, and direct capture blocks opening a second UI until stopped. Current 15 Mbps AV1 10-bit, 60 FPS, default-output AAC, monitor and Games media destination preserved; game-folder naming uses focused workspace 4 window title (not native game tracker). Advanced capture profiles remain available through native UI. Disabled only the three corresponding app-owned hotkeys to avoid duplicate actions. Verified xremap configuration, matching source/live files and active config watch; start/pause/resume/stop tested with a 1.707 s private temporary recording, ffprobe confirmed 1920x1200 AV1 yuv420p10le and AAC, Mako history confirmed Recording started/ended, and the test file was removed. No recorder process or persistent service remains idle; previous aggregate idle RSS was 134652 KiB (~131.5 MiB). Physical keypress not tested. Backup: `~/.local/state/gsr-on-demand-JeK6SZ/`.
+
 **2026-12-06 source/live reconciliation:** The active watched xremap configuration is the canonical baseline, now rendered from `dot_config/xremap/config.yml.tmpl`. Live and rendered source bytes match; `xremap --validate-config` passes. The source-only held-arrow navigation candidate was also syntactically valid but had not been deployed. It is preserved separately at `~/.local/state/chezmoi-reconcile.vE3dCR/remaining-backup/xremap-candidate.yml.tmpl` (rendered copy in the audit directory); it was not activated. No input service restart, keymap change or live reload was performed. The presentation shortcut retirement is documented in sway.md.
 Verified 2026-11-27 against installed xremap-wlroots-bin 0.15.15-1, source YAML and Sway bindings. The configuration is the authority; the physical chords still require user acceptance.
 
@@ -21,8 +27,8 @@ Verified 2026-11-27 against installed xremap-wlroots-bin 0.15.15-1, source YAML 
 | Caps+Space | Fullscreen clipboard only, including games; never archive |
 | Caps+Enter | Save fullscreen and copy |
 | Caps+Shift+Space | Toggle screenshot buffer |
-| Caps+8 | Show/hide GPU Screen Recorder; launch on demand if closed |
-| Caps+9 | Start/stop recording via running gsr-ui IPC |
+| Caps+9 / Left Alt+R | Start/stop on-demand GPU recording |
+| Left Alt+P | Pause/resume GPU recording |
 | Caps+r or Caps+Shift+r | Existing emergency game termination helper |
 | Alt+Ctrl+j/k | Wheel down/up |
 | Alt+BackSpace | Alt+Left |
@@ -58,7 +64,7 @@ These rules and the navigation layer below preserve the existing exclusions: cs2
 | Caps+/ | Ctrl+Alt+q |
 | Caps+, | Ctrl+A, Ctrl+C |
 | Caps+. | Ctrl+V (not a smart-paste launcher) |
-| Caps+1 through 7, 0, -, = | F1 through F7, F10 through F12 (8/9 reserved for GSR) |
+| Caps+1 through 7, 0, -, = | F1 through F7, F10 through F12 (8 unassigned; 9 reserved for GSR) |
 | Caps+a/b/t | a/b/t |
 
 Navigation retains its previous non-exact modifier behavior. The retired Thunar normal-mode block is not active. Sway owns Super+C/V/Y (clipboard picker), Super+Shift+V (Foto clipboard), Super+Q (close), Super+BackSpace (force kill), Alt+Shift+W (Windows menu) and Super+Enter (system palette). See [Sway](sway.md) and [clipboard shortcuts](clipboard-shortcuts.md).
