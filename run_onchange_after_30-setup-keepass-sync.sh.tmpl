@@ -69,8 +69,12 @@ mv "$HOME/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/org.keepassxc
 # Syncthing is configured on demand and must not become a persistent user daemon.
 systemctl --user disable syncthing.service >/dev/null 2>&1 || true
 syncthing_started_here=0
+cleanup_syncthing() {
+    if [ "$syncthing_started_here" -eq 1 ]; then systemctl --user stop syncthing.service || true; fi
+}
+trap cleanup_syncthing EXIT
 if ! systemctl --user is-active --quiet syncthing.service; then
-    systemctl --user start syncthing.service 2>/dev/null || true
+    systemctl --user start syncthing.service
     syncthing_started_here=1
 fi
 for _ in $(seq 1 20); do
@@ -99,7 +103,5 @@ if syncthing cli show system >/dev/null 2>&1; then
     syncthing cli config folders keepass-vault versioning cleanup-intervals set 3600
 fi
 
-if [ "$syncthing_started_here" -eq 1 ]; then
-    systemctl --user stop syncthing.service 2>/dev/null || true
-fi
+
 {{ end }}

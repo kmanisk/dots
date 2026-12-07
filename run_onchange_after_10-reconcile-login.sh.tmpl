@@ -1,4 +1,4 @@
-{{- if eq .chezmoi.os "linux" -}}
+{{- if and (eq .chezmoi.os "linux") (eq (default "generic-linux" .machine) "asus-tuf-f16") (default false .provisionHardware) -}}
 #!/bin/bash
 # Login Provider Hash: {{ (index .machines (default "generic-linux" .machine)).providers | toJson | sha256sum }}
 
@@ -40,7 +40,7 @@ if [ "$LOGIN_MODE" = "getty-tty1-autologin" ]; then
         if systemctl is-enabled "$dm" >/dev/null 2>&1 || systemctl is-active --quiet "$dm"; then
             echo "    Retiring conflicting display manager: $dm..."
             if [ "$DRY_RUN" -eq 0 ]; then
-                sudo systemctl disable --now "$dm" 2>/dev/null || true
+                sudo systemctl disable "$dm"
             fi
         fi
     done
@@ -62,7 +62,7 @@ RestartSec=2s"
             sudo mkdir -p "$GETTY_OVERRIDE_DIR"
             echo "$DESIRED_CONTENT" | sudo tee "$GETTY_OVERRIDE_FILE" >/dev/null
             sudo systemctl daemon-reload
-            sudo systemctl restart getty@tty1.service || true
+            echo "Login change takes effect on next login/reboot; current session preserved."
         fi
     else
         echo "    getty@tty1 override already matches desired state (idempotent)."
@@ -117,7 +117,7 @@ elif [ "$LOGIN_MODE" = "native" ] && [ "$GREETER" = "none" ]; then
     for dm in ly.service sddm.service gdm.service; do
         if systemctl is-enabled "$dm" >/dev/null 2>&1; then
             if [ "$DRY_RUN" -eq 0 ]; then
-                sudo systemctl disable --now "$dm" 2>/dev/null || true
+                sudo systemctl disable "$dm"
             fi
         fi
     done

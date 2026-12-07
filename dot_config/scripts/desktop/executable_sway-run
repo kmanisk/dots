@@ -12,6 +12,38 @@ export XDG_CURRENT_DESKTOP=sway
 export XDG_SESSION_DESKTOP=sway
 export XDG_SESSION_TYPE=wayland
 
+# Wayland native toolkits
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+export SDL_VIDEODRIVER="wayland,x11"
+export CLUTTER_BACKEND=wayland
+export _JAVA_AWT_WM_NONREPARENTING=1
+# ArtCraft Suite Wayland integration
+export GRIDCRAFT_WAYLAND=1
+export WORDCRAFT_WAYLAND=1
+export FILMCRAFT_WAYLAND=1
+export PHOTOCRAFT_NATIVE_WAYLAND=1
+# Prefer hardware cursor planes; software rendering is an explicit recovery opt-in.
+# This also clears stale inherited environment from older sessions.
+if [ "${SWAY_SOFTWARE_CURSOR:-0}" = "1" ] || [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/sway/force-software-cursor" ]; then
+    export WLR_NO_HARDWARE_CURSORS=1
+else
+    unset WLR_NO_HARDWARE_CURSORS
+fi
+export XCURSOR_PATH="$HOME/.local/share/icons:$HOME/.icons:/usr/share/icons:/usr/share/pixmaps"
+
+profile_file="${XDG_CONFIG_HOME:-$HOME/.config}/sway/machine-profile"
+profile=generic-linux
+if [[ -r "$profile_file" ]]; then
+    read -r profile < "$profile_file"
+elif [[ -d /sys/class/firmware-attributes/asus-armoury ]]; then
+    profile=asus-tuf-f16
+fi
+if [[ $profile != asus-tuf-f16 ]]; then
+    # Let wlroots select the GPU on non-ASUS systems.
+    exec sway "$@"
+fi
+
 # Mode detection via supergfxctl with hardware sysfs reconciliation
 GPU_MODE="Hybrid"
 if command -v supergfxctl >/dev/null 2>&1; then
@@ -49,26 +81,6 @@ case "$GPU_MODE" in
         unset LIBVA_DRIVER_NAME
         ;;
 esac
-
-# Wayland native toolkits
-export MOZ_ENABLE_WAYLAND=1
-export QT_QPA_PLATFORM="wayland;xcb"
-export SDL_VIDEODRIVER="wayland,x11"
-export CLUTTER_BACKEND=wayland
-export _JAVA_AWT_WM_NONREPARENTING=1
-# ArtCraft Suite Wayland integration
-export GRIDCRAFT_WAYLAND=1
-export WORDCRAFT_WAYLAND=1
-export FILMCRAFT_WAYLAND=1
-export PHOTOCRAFT_NATIVE_WAYLAND=1
-# Prefer hardware cursor planes; software rendering is an explicit recovery opt-in.
-# This also clears stale inherited environment from older sessions.
-if [ "${SWAY_SOFTWARE_CURSOR:-0}" = "1" ] || [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/sway/force-software-cursor" ]; then
-    export WLR_NO_HARDWARE_CURSORS=1
-else
-    unset WLR_NO_HARDWARE_CURSORS
-fi
-export XCURSOR_PATH="$HOME/.local/share/icons:$HOME/.icons:/usr/share/icons:/usr/share/pixmaps"
 
 # Pin Sway compositor directly to Intel iGPU in Hybrid/Integrated modes to ensure RTX 5050 suspends.
 # Note: wlroots splits WLR_DRM_DEVICES on ':'. Never pass '/dev/dri/by-path/...' directly

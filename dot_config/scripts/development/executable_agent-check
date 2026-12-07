@@ -16,7 +16,7 @@ if info:
     root = Path(info["path"])
     checks = info.get("check", [])
 else:
-    tele = Path("/home/onyx/Projects/tele") / name
+    tele = (Path.home() / "Projects/tele") / name
     if tele.is_dir():
         root = tele
         checks = projects["tele"]["check"]

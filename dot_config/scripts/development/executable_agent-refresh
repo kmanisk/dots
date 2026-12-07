@@ -64,8 +64,8 @@ data = {
     "outputs": sway_outputs(sock),
     "gpu_mode": run("supergfxctl", "-g") if shutil.which("supergfxctl") else "",
     "desktop_commander": run("systemctl", "--user", "is-active", "desktop-commander.service") or "unknown",
-    "projects_root": "/home/onyx/Projects",
-    "docs_root": "/home/onyx/docs",
+    "projects_root": str(Path.home() / "Projects"),
+    "docs_root": str(Path.home() / "docs"),
 }
 STATE.parent.mkdir(parents=True, exist_ok=True)
 tmp = STATE.with_suffix(".tmp")

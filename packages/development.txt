@@ -1,14 +1,9 @@
-# ==============================================================================
-# Software Development & Runtimes
-# ==============================================================================
 nodejs
 npm
 python
 uv
 mold
 ccache
-
-# On-demand Nano11 VM: native QEMU/KVM with SPICE and Intel VFIO
 qemu-system-x86
 qemu-img
 qemu-hw-display-virtio-gpu
@@ -21,3 +16,27 @@ freerdp
 tigervnc
 simde
 pnpm
+rust
+go
+python-pip
+python-build
+python-evdev
+python-psutil
+python-pyudev
+python-tomlkit
+python-rich
+python-keyring
+python-textual
+python-packaging
+python-defusedxml
+python-click
+python-opengl
+python-prompt_toolkit
+python-more-itertools
+python-pyquery
+python-pefile
+tree-sitter-cli
+android-tools
+openai-codex
+opencode
+gitleaks

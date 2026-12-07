@@ -1,0 +1,6 @@
+# Same-laptop profile: CachyOS-specific packages. Base kernel is installed
+# by the OS installer; matching headers are required for NVIDIA DKMS.
+linux-cachyos-headers
+grub-btrfs-support
+proton-cachyos-slr
+lsfg-vk

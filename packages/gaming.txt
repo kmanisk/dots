@@ -1,12 +1,12 @@
-# ==============================================================================
-# Linux Gaming Stack (Steam, Gamescope, Optimus Offload)
-# Active when: features.gaming = true
-# ==============================================================================
 steam
 gamescope
 gamemode
 mangohud
 vulkan-tools
 goverlay
-# Official Discord desktop client (on demand).
 discord
+lib32-gamemode
+lib32-mangohud
+umu-launcher
+winetricks
+protontricks

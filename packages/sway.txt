@@ -1,7 +1,3 @@
-# ==============================================================================
-# Sway / Wayland Desktop Stack
-# Active when: features.sway = true
-# ==============================================================================
 sway
 swaylock
 swayidle
@@ -14,19 +10,53 @@ grim
 slurp
 xdg-desktop-portal-wlr
 xdg-terminal-exec
-brave-origin-bin
 foot
-swayimg
 imagemagick
 pamixer
 brightnessctl
 pavucontrol
-
-# Omarchy programming-font set (all Nerd Font variants)
-ttf-jetbrains-mono-nerd
-ttf-cascadia-code-nerd
-ttf-meslo-nerd
-ttf-firacode-nerd
-ttf-victor-mono-nerd
-ttf-bitstream-vera-mono-nerd
 ttf-iosevka-nerd
+imv
+rofi
+swaybg
+wayland-protocols
+xorg-xwayland
+xorg-xrdb
+xorg-xrandr
+wtype
+wl-mirror
+wlr-randr
+xdg-desktop-portal-gtk
+adw-gtk-theme
+papirus-icon-theme
+noto-fonts
+noto-fonts-emoji
+ttf-fira-sans
+otf-atkinson-hyperlegible
+gtk-layer-shell
+qt5-wayland
+qt6-wayland
+qt5ct
+qt6ct
+nwg-look
+gpu-screen-recorder
+gpu-screen-recorder-ui
+playerctl
+libva-utils
+clipnotify
+inotify-tools
+kanshi
+ffmpegthumbnailer
+desktop-file-utils
+bluetui
+impala
+obs-studio
+peazip
+gparted
+ttf-atkinson-hyperlegible
+ttf-dejavu
+ttf-liberation
+ttf-opensans
+cantarell-fonts
+tesseract
+tesseract-data-eng

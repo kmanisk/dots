@@ -77,8 +77,6 @@ application/msword-template=ai.storyteller.wordcraft.desktop
 application/rtf=ai.storyteller.wordcraft.desktop
 text/rtf=ai.storyteller.wordcraft.desktop
 application/vnd.oasis.opendocument.text=ai.storyteller.wordcraft.desktop
-x-scheme-handler/tg=telegram-rs.desktop
-x-scheme-handler/telegram=telegram-rs.desktop
 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=ai.storyteller.gridcraft.desktop
 application/vnd.ms-excel.sheet.macroEnabled.12=ai.storyteller.gridcraft.desktop
 application/vnd.ms-excel.sheet.binary.macroEnabled.12=ai.storyteller.gridcraft.desktop
@@ -101,6 +99,7 @@ image/x-paintnet=ai.storyteller.photocraft.desktop
 application/x-filmcraft=ai.storyteller.filmcraft.desktop
 application/vnd.android.package-archive=waydroid-apk-install.desktop
 x-scheme-handler/codex=chatgpt.desktop
+x-scheme-handler/streamtube=streamtube.desktop
 
 [Added Associations]
 video/mp4=ai.storyteller.filmcraft.desktop;mpv.desktop;vlc.desktop;fr.handbrake.ghb.desktop;
@@ -115,5 +114,3 @@ x-scheme-handler/ror2mm=amethystmodmanager-ror2mm.desktop
 x-scheme-handler/modl=amethystmodmanager-modl.desktop
 image/vnd.microsoft.icon=imv.desktop
 image/png=imv.desktop;
-x-scheme-handler/tg=telegram-rs.desktop;
-x-scheme-handler/telegram=telegram-rs.desktop;

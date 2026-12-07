@@ -1,0 +1,44 @@
+{{- if eq .chezmoi.os "linux" -}}
+#!/usr/bin/env bash
+# Enable only declared services, after managed files and symlinks exist.
+# No --now, no disable/restart, no firmware settings or bootloader changes.
+# Profile: {{ default "generic-linux" .machine }}
+{{- $m := index .machines (default "generic-linux" .machine) }}
+# Features: {{ $m.features | toJson | sha256sum }}
+# Providers: {{ $m.providers | toJson | sha256sum }}
+# Units: {{ include "dot_config/systemd/user/xremap.service.tmpl" | sha256sum }} {{ include "dot_config/systemd/user/bt-keyboard-reconnect.service" | sha256sum }} {{ include "dot_config/systemd/user/cliphist.service" | sha256sum }} {{ include "dot_config/systemd/user/sway-session-save.service" | sha256sum }}
+set -euo pipefail
+system_units=(fstrim.timer NetworkManager.service)
+{{ if $m.features.bluetooth -}}
+system_units+=(bluetooth.service)
+{{ end -}}
+{{ if $m.features.asus_ctl -}}
+system_units+=(supergfxd.service ananicy-cpp.service snapper-cleanup.timer)
+{{ end -}}
+user_units=(cliphist.service sway-session-save.service foot-server.socket)
+{{ if eq $m.providers.xremap "user-service" -}}
+user_units+=(xremap.service)
+{{ end -}}
+{{ if $m.features.asus_ctl -}}
+user_units+=(bt-keyboard-reconnect.service)
+{{ end -}}
+for unit in "${system_units[@]}"; do
+    if ! systemctl cat "$unit" >/dev/null 2>&1; then
+        echo "Required system unit unavailable: $unit" >&2; exit 1
+    fi
+    if ! systemctl is-enabled --quiet "$unit"; then
+        sudo systemctl enable --no-reload "$unit"
+    fi
+done
+# --no-reload works without a graphical session; never start GUI-dependent
+# units from provisioning. Sway/session startup or next login starts them.
+for unit in "${user_units[@]}"; do
+    if ! systemctl --user is-enabled --quiet "$unit"; then
+        systemctl --user enable --no-reload "$unit"
+    fi
+done
+if systemctl --user is-active --quiet default.target; then
+    systemctl --user daemon-reload
+fi
+echo "Service enablement reconciled; no running services restarted."
+{{ end -}}

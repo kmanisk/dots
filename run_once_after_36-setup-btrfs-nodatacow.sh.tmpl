@@ -1,4 +1,4 @@
-{{- if eq .chezmoi.os "linux" -}}
+{{- if and (eq .chezmoi.os "linux") (eq (default "generic-linux" .machine) "asus-tuf-f16") (default false .provisionHardware) -}}
 #!/bin/bash
 set -euo pipefail
 
@@ -22,6 +22,10 @@ NODATACOW_DIRS=(
 )
 
 for target_dir in "${NODATACOW_DIRS[@]}"; do
+    [[ ! -L "$target_dir" ]] || continue
+    parent="$target_dir"
+    while [ ! -e "$parent" ]; do parent="$(dirname "$parent")"; done
+    [ "$(findmnt -n -o FSTYPE -T "$parent")" = btrfs ] || continue
     if [ ! -d "$target_dir" ]; then
         echo "Creating directory with +C (No-CoW): $target_dir"
         mkdir -p "$target_dir"
@@ -38,8 +42,7 @@ for target_dir in "${NODATACOW_DIRS[@]}"; do
                 chattr +C "$target_dir" 2>/dev/null || true
             else
                 echo "NOTICE: $target_dir exists and is non-empty."
-                echo "Btrfs rule: chattr +C only applies to files created AFTER the attribute is set."
-                chattr +C "$target_dir" 2>/dev/null || true
+                echo "Preserving existing non-empty directory; no attribute change."
             fi
         fi
     fi

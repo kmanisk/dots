@@ -1,6 +1,10 @@
-# ==============================================================================
-# ASUS ROG / TUF Hardware Management
-# Active when: features.asus_ctl = true
-# ==============================================================================
 asusctl
-supergfxctl
+snapper
+efibootmgr
+grub
+intel-ucode
+intel-media-driver
+vpl-gpu-rt
+vulkan-intel
+ananicy-cpp
+btrfs-assistant

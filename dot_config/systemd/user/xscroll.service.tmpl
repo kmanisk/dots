@@ -3,6 +3,7 @@ Description=Persistent UInput mouse wheel scroll emulator for xremap
 Documentation=man:xremap(1)
 PartOf=graphical-session.target
 After=graphical-session.target
+ConditionFileIsExecutable=%h/.local/bin/xscroll
 
 [Service]
 ExecStart={{ .chezmoi.homeDir }}/.local/bin/xscroll --daemon

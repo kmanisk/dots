@@ -138,7 +138,7 @@ Added eight authored palettes from the cached Gogh (Sequoia Moonlight Dark, Acid
 - Non-repository palettes use the local color index or their own solid background. Repository hydration rechecks the current eligible list under the mutation lock. Historical Wallhaven theme mappings are ignored; vetted local images may be matched individually.
 - Wallpaper binaries are local data and are not committed to Git. Repository candidate paths and theme source provenance remain in the managed theme JSON; shared-library source metadata remains in `manifest.json`.
 - `wset` keeps wallpaper-change notifications intentionally minimal: successful image changes show only `Wallpaper changed`; raw filenames, extensions, and placement modes such as `webp (fill)` are not exposed in the notification UI.
-- Sway bindings: `Alt + Shift + M` and `Ctrl + Shift + M` open `rofi-theme`; `Win + Shift + W` and `Win + Ctrl + W` advance; `Win + Ctrl + Shift + W` goes backward.
+- Sway binding: `Alt + Shift + M` opens `rofi-theme` (Ctrl+Shift+M released to Brave); `Win + Shift + W` and `Win + Ctrl + W` advance; `Win + Ctrl + Shift + W` goes backward.
 - Full storage policy, commands, rebuild procedure, and verification are documented in [`wallpaper-library.md`](wallpaper-library.md).
 
 ---

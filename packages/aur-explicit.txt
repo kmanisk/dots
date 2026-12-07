@@ -1,12 +1,10 @@
+# Use signed repository packages when available; otherwise review AUR builds.
+brave-origin-bin
+xremap-wlroots-bin
+concord-bin
 antigravity-cli
-bibata-cursor-theme-bin
 papirus-folders
-tmog-appimage
-xremap-x11-bin
-vkbasalt
-lib32-vkbasalt
-looking-glass
-looking-glass-module-dkms
 oguri-git
-
 mandible-bin
+helium-browser-bin
+freedownloadmanager

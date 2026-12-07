@@ -1,0 +1,20 @@
+# Official release asset digests verified against GitHub metadata.
+# Existing differing user binaries are not overwritten automatically.
+[[app]]
+name = "termgram"
+version = "0.1.50"
+url = "https://github.com/iebb/termgram/releases/download/v0.1.50/termgram-0.1.50-linux.tar.gz"
+sha256 = "efeae0e66a385e3853d8c0ee6765d49f8ce8fd9b61d002652e9fc2d98f62f78a"
+members = [
+  { path = "tg", target = ".local/bin/tg", mode = "0755", sha256 = "25f54de8385416ae38cf559aa18a6038a1932ff2e2df3dadaf5d5b8d3ac164d0" },
+]
+
+[[app]]
+name = "streamtube"
+version = "1.0.5"
+url = "https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/download/v1.0.5/StreamTube-1.0.5-linux-x86_64.tar.gz"
+sha256 = "06bec72aab659b63e98c4ae5e38c40358f231ddb50dd4c5d3f5da1db5a84d470"
+members = [
+  { path = "StreamTube-1.0.5-linux-x86_64/streamtube", target = ".local/bin/streamtube", mode = "0755", sha256 = "6c4ddd432f0e507650474ff39661dec49404e7149eed25c8880f8db6934f07eb" },
+  { path = "StreamTube-1.0.5-linux-x86_64/streamtube.png", target = ".local/share/icons/hicolor/256x256/apps/streamtube.png", mode = "0644", mutable = true, sha256 = "7fc44fccdc7ca0b57caedf2f257446bc76070d319a3260bc24d888a1190fd7a8" },
+]

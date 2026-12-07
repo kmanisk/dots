@@ -1,6 +1,8 @@
 {{ if eq .chezmoi.os "linux" }}
+# Immutable Base46 snapshot; change URL and checksum together on update.
 [".config/theme/base46"]
-    type = "git-repo"
-    url = "https://github.com/NvChad/base46.git"
-    refreshPeriod = "168h"
+type = "archive"
+url = "https://codeload.github.com/NvChad/base46/tar.gz/7df2bd89295db00b649cbc49bdf6fe5a1cc5df3b"
+stripComponents = 1
+checksum.sha256 = "a8572c0c77173deee9f5eb7c55d49c60b27a89e491fa7b23ec2e8d0d752b1d5d"
 {{ end }}

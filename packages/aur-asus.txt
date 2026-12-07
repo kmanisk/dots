@@ -1,0 +1,9 @@
+# Hardware / gaming packages; never install on the generic profile.
+supergfxctl
+looking-glass
+looking-glass-module-dkms
+vkbasalt
+lib32-vkbasalt
+lib32-lsfg-vk
+nvibrant-bin
+waydroid-nvidia-bin

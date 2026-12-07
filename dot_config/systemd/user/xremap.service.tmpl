@@ -2,9 +2,18 @@
 Description=xremap key remapper
 After=graphical-session.target bluetooth.target
 Wants=bluetooth.target
+{{ if ne (default "generic-linux" .machine) "asus-tuf-f16" -}}
+StartLimitIntervalSec=60
+StartLimitBurst=3
+{{ end -}}
 
 [Service]
+{{ if eq (default "generic-linux" .machine) "asus-tuf-f16" -}}
 Nice=-10
+{{ else -}}
+Nice=0
+ExecCondition=/usr/bin/test -w /dev/uinput
+{{ end -}}
 # Launch actions (Caps+E -> steam-workspace) spawn GUI apps that would otherwise
 # inherit this unit's cgroup; bt-autoconnect restarts xremap on keyboard
 # reconnect, and the default KillMode=control-group would SIGKILL Steam and any

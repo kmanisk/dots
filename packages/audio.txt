@@ -1,6 +1,3 @@
-# ==============================================================================
-# PipeWire Audio, WirePlumber & Low-Latency Neural DSP
-# ==============================================================================
 pipewire-alsa
 pipewire-pulse
 wireplumber
@@ -9,3 +6,21 @@ pavucontrol
 sof-firmware
 gst-plugin-pipewire
 swh-plugins
+pipewire
+alsa-utils
+alsa-plugins
+lsp-plugins-ladspa
+lsp-plugins-lv2
+calf
+noise-suppression-for-voice
+deepfilternet-ladspa
+gst-libav
+gst-plugins-base
+gst-plugins-good
+gst-plugins-bad
+gst-plugins-ugly
+mpv
+ffmpeg
+mpv-mpris
+qt6-multimedia-ffmpeg
+gst-plugin-va

@@ -1,0 +1,20 @@
+{{- if or (ne .chezmoi.os "linux") (ne .chezmoi.arch "amd64") }}{{ fail "dots requires x86_64 Linux" }}{{ end -}}
+{{- $machine := default "generic-linux" (env "DOTS_MACHINE") -}}
+{{- if hasKey . "machine" }}{{ $machine = .machine }}{{ end -}}
+{{- if not (has $machine (list "generic-linux" "generic-gaming" "asus-tuf-f16")) }}{{ fail (printf "Unsupported DOTS_MACHINE: %s" $machine) }}{{ end -}}
+{{- $hardware := eq (env "DOTS_HARDWARE_SETUP") "1" -}}
+{{- if hasKey . "provisionHardware" }}{{ $hardware = .provisionHardware }}{{ end -}}
+{{- if and $hardware (ne $machine "asus-tuf-f16") }}{{ fail "Hardware provisioning is only supported for the ASUS profile" }}{{ end -}}
+{{- $name := promptStringOnce . "name" "Git name" -}}
+{{- $email := promptStringOnce . "email" "Git email" -}}
+{{ if stat (joinPath .chezmoi.homeDir ".config/chezmoi/key.txt") -}}
+encryption = "age"
+[age]
+identity = {{ joinPath .chezmoi.homeDir ".config/chezmoi/key.txt" | quote }}
+recipient = "age1shu7a5lx3puszpg9r9e39u2t2a6yl3mvnfezhsulfze8335k9fhslf8x78"
+{{ end -}}
+[data]
+machine = {{ $machine | quote }}
+provisionHardware = {{ $hardware }}
+name = {{ $name | quote }}
+email = {{ $email | quote }}

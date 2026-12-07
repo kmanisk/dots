@@ -255,7 +255,7 @@ Automated shared-library selection remains conservative about generative-AI prov
 `theme-wallpaper next|prev|random|set` persists the selected file through `~/.config/current_wallpaper`. Image binaries remain local data outside Git; source/provenance and candidate paths remain in chezmoi. Full policy, storage, recovery, and rebuild details are in [`wallpaper-library.md`](wallpaper-library.md).
 
 Sway controls remain daemonless:
-- `Alt + Shift + M` or `Ctrl + Shift + M`: open the theme picker.
+- `Alt + Shift + M`: open the theme picker. Ctrl+Shift+M is reserved for application shortcuts.
 - `Win + Shift + W` or `Win + Ctrl + W`: next wallpaper from the active theme's allowed source set.
 - `Win + Ctrl + Shift + W`: previous wallpaper.
 - The retired `ds3-wallpaper` helper is not used by the theme system; the old static DS3 image pack may remain on disk as ordinary images.

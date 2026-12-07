@@ -1,20 +1,15 @@
-# Package Manifests (tufdots / CachyOS)
+# Declarative package sets
 
-Declarative package sets, auto-installed by
-`run_onchange_linux-00-reconcile-packages.sh.tmpl` based on the machine profile
-in `.chezmoidata.toml`.
+The package hook is `run_onchange_before_00-reconcile-packages.sh.tmpl`. It hashes the selected manifests and the reconciliation implementation. Package installation precedes home deployment.
 
-| File | Purpose | Source / Condition |
-|---|---|---|
-| `common.txt` | Baseline CLI tools (git, ripgrep, btop, yazi, neovim, uv, age, …) | Official / Always |
-| `linux-core.txt` | System tools (base-devel, btrfs-progs, snapper, NetworkManager, thunar, …) | Official / Linux |
-| `gaming.txt` | Steam, Gamescope, Gamemode, Mangohud, Goverlay | Official / `features.gaming = true` |
-| `nvidia.txt` | NVIDIA dGPU drivers, 32-bit Vulkan/OpenCL | Official / `gpu_strategy = "hybrid-optimus-d3cold"` |
-| `asus.txt` | asusctl, supergfxctl | Official / `features.asus_ctl = true` |
-| `sway.txt` | Sway desktop stack (mako, fuzzel, grim, slurp, brave-origin-bin, ImageMagick for curated wallpaper normalization) | Official / `features.sway = true` |
-| `audio.txt` | PipeWire, WirePlumber, audio firmware, rnnoise | Official / audio provider starts with `pipewire` |
-| `development.txt` | Compilers, runtimes, and native on-demand QEMU/KVM Windows virtualization (Node.js, Python, ccache, mold, QEMU, swtpm, FreeRDP) | Official / `features.development = true` |
-| `aur-explicit.txt` | AUR packages (antigravity-cli, xremap, vkbasalt, lib32-vkbasalt) | AUR via paru / helper present |
+- common, linux-core, sway, audio, development: portable baseline.
+- gaming: selected by the gaming profiles (multilib prerequisite).
+- asus, nvidia, cachyos: matching FX608JH / CachyOS only.
+- aur-explicit: desktop packages available from configured repositories or reviewed AUR.
+- aur-asus: hardware/gaming-specific mixed repository/AUR packages.
+- user-apps.toml: checksum-pinned user-local releases.
+- live-explicit-reference.tsv: historical inventory, not an installation list.
 
-`wallpapers/` and `systemd/enabled-units-reference.txt` are references only,
-never installed automatically.
+The reconciler checks dependency satisfaction with pacman -T, distinguishes repository packages from explicitly allowed AUR candidates and fails before installing if a required official package is unavailable. No package removal, partial database refresh or kernel selection. On plain Arch an absent AUR helper requires an interactive review of paru's PKGBUILD.
+
+Changes to manifests trigger the hook on the next full apply. An unchanged manifest with manually removed packages can be audited using scripts/dots-doctor.sh and repaired by rendering the package hook explicitly as documented in SYSTEM-REPRODUCIBILITY.md.

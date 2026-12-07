@@ -1,5 +1,9 @@
 # System Reproducibility & Provisioning Guide
 
+**2026-12-07 Stream Tube installation (deployed):** Installed upstream stable v1.0.5 Linux x86_64 user tarball from https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/v1.0.5; verified release SHA-256 06bec72aab659b63e98c4ae5e38c40358f231ddb50dd4c5d3f5da1db5a84d470. Reviewed upstream install.sh before executing unprivileged. Binary ~/.local/bin/streamtube (58825752 bytes), user icon and desktop entry; managed desktop template and streamtube scheme default synchronized, unrelated MIME entries preserved. Existing mpv 1:0.42.0-3.1/libmpv.so.2 and FFmpeg 2:9.1-2.1 reused; no system packages or services installed. Fish PATH, binary comparison, library resolution and desktop validation passed. Isolated transient startup produced native Wayland xdg_shell window app_id streamtube, Settings - Stream Tube, PID 258302; startup memory 366012 KiB RSS / 334680 KiB PSS. Test unit stopped, no remaining app process. Video playback and Google sign-in not tested; yt-dlp not installed (optional for downloads). Launch via app menu or streamtube; reinstall from verified upstream tarball. Archive and installer retained at ~/.local/state/streamtube-install-Hnl82Z/. No browser extension installed.
+
+**2026-12-06 Termgram installation (deployed):** Installed upstream stable Termgram v0.1.50 (commit 67316e5), a Rust/Ratatui Telegram TUI, as the user-local executable ~/.local/bin/tg. Used the official Linux x86_64 release archive at https://github.com/iebb/termgram/releases/download/v0.1.50/termgram-0.1.50-linux.tar.gz, verified SHA-256 efeae0e66a385e3853d8c0ee6765d49f8ce8fd9b61d002652e9fc2d98f62f78a against GitHub release asset metadata, and extracted only tg. Static PIE binary, 12698680 bytes; no system dependencies or services installed. Fish PATH, --version, --help and isolated PTY startup/rendering passed; test exited, no account authenticated, sign-in flow not verified. Run tg to open and tg update --stable to update. Reproduce by downloading the pinned verified archive, extracting tg and installing it with mode 755 under ~/.local/bin; do not manage Telegram session data in chezmoi. User-local install, not a pacman package. Residency audit zero findings. Staged archive retained at ~/.local/state/termgram-install-RoBz9F/.
+
 ## 2026-12-06 source/live reconciliation
 
 Audited the current workstation against the working chezmoi source, not just Git HEAD. Run the status check with a normal deployment umask (`umask 022; chezmoi status`); the remote agent's restrictive 077 umask otherwise creates misleading mode drift. Initial normal-umask file/symlink count was 121; final full status was empty. Backups, pre-existing staged/unstaged patches, and audit receipts are under `~/.local/state/chezmoi-reconcile.vE3dCR/`. The original staged patch remained unchanged. Do not treat a clean target status as a clean or publish-ready Git tree.
@@ -126,21 +130,37 @@ sudo snapper -c root create -d "chezmoi package reconciliation" -t pre
 
 ## 5. Package Reconciliation Pipeline
 
-The repository uses declarative package lists under `packages/` managed by `run_onchange_linux-00-reconcile-packages.sh.tmpl`:
+The canonical manifests under `packages/` are processed by
+`run_onchange_before_00-reconcile-packages.sh.tmpl` and
+`scripts/reconcile-packages.sh` before home configuration is applied. The
+three profiles select portable desktop/development, optional gaming, or
+the exact ASUS/CachyOS hardware set.
 
-| Manifest | Purpose | Provider / Source | Feature Flag |
-|---|---|---|---|
-| `common.txt` | Baseline terminal utilities (`git`, `ripgrep`, `btop`, `yazi`, `neovim`, `uv`, `age`) | Official (`pacman`) | Always |
-| `linux-core.txt` | Core system stack (`base-devel`, `btrfs-progs`, `snapper`, `ufw`, `bluez`, `thunar`) plus KeePassXC and Syncthing | Official (`pacman`) | Linux |
-| `gaming.txt` | Gaming tools (`steam`, `gamescope`, `gamemode`, `mangohud`, `goverlay`) | Official (`pacman`) | `features.gaming = true` |
-| `nvidia.txt` | NVIDIA utilities and 32-bit Vulkan/OpenCL drivers | Official (`pacman`) | `gpu_strategy = "hybrid-optimus-d3cold"` |
-| `asus.txt` | ASUS hardware management tools (`asusctl`, `supergfxctl`) | Official (`pacman`) | `features.asus_ctl = true` |
-| `sway.txt` | Sway Wayland desktop stack, ImageMagick for curated wallpaper normalization, plus the Omarchy-compatible Nerd Font set (`JetBrainsMono`, Cascadia, Meslo, Fira Code, Victor Mono, Bitstream Vera Mono, Iosevka) | Official (`pacman` / `cachyos`) | `features.sway = true` |
-| `audio.txt` | PipeWire, WirePlumber, and neural RNNoise DSP stack | Official (`pacman`) | `providers.audio = "pipewire-standard"` |
-| `development.txt` | Runtimes/build tooling plus native on-demand virtualization tools (`nodejs`, `python`, `mold`, `ccache`, `qemu-system-x86`, `swtpm`, `freerdp`) | Official (`pacman`) | `features.development = true` |
-| `aur-explicit.txt` | Explicit foreign/AUR packages (`antigravity-cli`, `bibata-cursor`, `xremap`, `vkbasalt`, `lib32-vkbasalt`) | AUR (`paru`) | AUR helper present |
+- `common.txt`, `linux-core.txt`, `sway.txt`, `audio.txt`, `development.txt`: portable workstation baseline.
+- `gaming.txt`: generic-gaming or ASUS (multilib must already be enabled).
+- `asus.txt`, `nvidia.txt`, `cachyos.txt`: exact ASUS FX608JH / CachyOS profile only.
+- `aur-explicit.txt`, `aur-asus.txt`: explicitly allowed mixed repository/AUR packages; signed repository package preferred where available.
+- `user-apps.toml`: pinned Termgram and Stream Tube upstream archives and member hashes.
+- `live-explicit-reference.tsv`: read-only inventory of installed explicit package versions, not an auto-install manifest.
 
-* On change to any manifest, chezmoi automatically calculates hashes, takes a pre-reconciliation Snapper snapshot if packages need installing, and executes non-conflicting package installation.
+The hook includes hashes of the manifests and helper. It checks dependency
+satisfaction with pacman -T, fails on unavailable required repository packages
+before installation, installs only missing requirements, never removes packages,
+and does not run pacman -Sy. AUR builds are unprivileged, with interactive
+review; plain Arch may need to build paru after reviewing its PKGBUILD.
+Do not set noninteractive mode unless the repository-package transaction has
+been reviewed. Package versions are rolling-distribution versions, not immutable
+Nix derivations.
+
+A read-only package check (even when the hook hash has not changed):
+
+```sh
+chezmoi execute-template < "$(chezmoi source-path)/run_onchange_before_00-reconcile-packages.sh.tmpl" | DOTS_PACKAGE_MODE=--check bash
+```
+
+To repair missing requirements with unchanged manifests, explicitly rerun the
+trusted local rendered package hook with DOTS_PACKAGE_MODE=--apply after
+reviewing the check. Do not reset the entire chezmoi script-state database.
 
 ### ASUS MUX deferred-shutdown service timeout (verified 2026-11-21)
 
@@ -235,7 +255,7 @@ an already-running desktop. See `docs/display/brightness-backlight.md`.
 ## 6. System & User Services
 
 ### System Daemons (Systemd)
-Managed and reconciled via `run_onchange_linux-20-reconcile-services.sh.tmpl`:
+Managed and reconciled via `run_onchange_after_20-reconcile-services.sh.tmpl`:
 * `ananicy-cpp.service`: Community rule-based auto-nice daemon for CPU process prioritization.
 * `supergfxd.service` & `asusd.service`: ASUS hardware fan curves, battery charging thresholds (capped at 60%), and hybrid GPU controls.
 * `bluetooth.service`: Bluetooth daemon.
@@ -253,54 +273,117 @@ Managed and reconciled via `run_onchange_linux-20-reconcile-services.sh.tmpl`:
 
 ---
 
-## 7. Cold-Start Provisioning Procedure (Step-by-Step)
+## 7. Cold-Start Provisioning Procedure
 
-To bootstrap a new machine identically from bare metal:
+### 7.1 Supported base and profile
 
-### Step 1: Base System Installation & Drive Mounts
-1. Install CachyOS or Arch Linux using Btrfs filesystem.
-2. Verify existing Games/Windows partitions and mount definitions; preserve NTFS3 data and do not format or apply Btrfs attributes. Configure mount paths only after inspection.
-3. Configure the intended local user and machine profile; avoid hardcoded personal usernames.
+Install a working, fully updated x86_64 Arch/CachyOS base with a non-root
+user, network access and appropriate filesystem, bootloader, kernel and GPU
+drivers. This repository does not partition disks, change fstab/UUIDs, install
+a bootloader to the ESP, rebind GPUs, import VM disks or migrate credentials.
 
-### Step 2: Secret Key Setup (age)
-The age private key is an **external secret prerequisite** that MUST NEVER be committed to Git or stored in plaintext in the repository.
+After the updated repository is reviewed and published:
 
-1. Install age if not present: `sudo pacman -S --needed age`
-2. Securely provision your private age key from an external vault / secure backup:
-   ```bash
-   mkdir -p ~/.config/chezmoi
-   # Copy private key to ~/.config/chezmoi/key.txt
-   chmod 600 ~/.config/chezmoi/key.txt
-   ```
-3. Verify that the key exists before running chezmoi apply.
-
-### Step 3: Run Bootstrap Script
-```bash
-curl -sL https://raw.githubusercontent.com/kmanisk/dots/master/install.sh | bash -s -- --apply
+```sh
+sudo pacman -Syu --needed git chezmoi base-devel
+DOTS_MACHINE=generic-linux chezmoi init --apply https://github.com/kmanisk/dots.git
 ```
 
-The bootstrap script will:
-1. Verify system is Arch/CachyOS.
-2. Install `git` and `base-devel`.
-3. Build and install `paru`.
-4. Install `chezmoi` and `age`.
-5. Pre-seed `~/.config/chezmoi/chezmoi.toml` with `asus-tuf-f16` and age encryption parameters.
-6. Verify that `~/.config/chezmoi/key.txt` exists before triggering `chezmoi init --apply`. If missing, it halts with a clear error prompt rather than crashing on decrypt.
-7. Execute package reconciliation (`pacman` for official, `paru` for AUR).
-8. Enable required system and user services. `run_onchange_linux-20-reconcile-services.sh.tmpl` restores the enabled state for user units including installed `bt-keyboard-reconnect.service` and `foot-server.service` (the retired Desktop Commander unit is absent and no longer listed in reconciliation), rather than depending on ad-hoc Sway autostart commands.
+| Profile | Scope |
+|---|---|
+| generic-linux | Portable Sway, desktop, input and development |
+| generic-gaming | Portable profile plus gaming; enable multilib first |
+| asus-tuf-f16 | Matching FX608JH on CachyOS, ASUS/NVIDIA/gaming packages and laptop-specific config |
 
-### Step 4: Verification
-Verify that the deployed configuration matches the repository perfectly:
-```bash
-chezmoi status
-# Expected: empty (0 file drift)
+The generic profiles do not hardcode the laptop's panel mode or force Intel
+DRM selection. They exclude ASUS speaker DSP and Katana-specific service and
+autostart. Generic xremap is permission-gated and retry-limited; provision
+appropriate input/uinput access deliberately if remapping is required.
+The application launcher defaults to Sway. The default theme is initialized
+only when missing; scale starts at 1 (generic) or 1.35 (ASUS) without overriding
+an existing scale.
 
-chezmoi verify
-# Expected: exit code 0
+The ASUS profile requires the matching hardware and CachyOS. Additional
+machine-specific login, KVMFR and No-CoW setup is opt-in only:
+`DOTS_MACHINE=asus-tuf-f16 DOTS_HARDWARE_SETUP=1 chezmoi init --apply ...`.
+Review the existing hardware and virtualization runbooks first. Do not apply
+this to a generic machine or an active VM host indiscriminately.
 
-sway -c ~/.config/sway/config -C
-# Expected: exit code 0 (valid syntax)
+### 7.2 First initialization and lifecycle
+
+The new .chezmoi.toml.tmpl prompts for Git identity, selects the profile, and
+does not require age unless encrypted targets are present. Restore the private
+age identity from a secure external backup only if needed, with mode 0600;
+never commit it. The reviewed install.sh wrapper supports --profile and --apply
+and preserves an existing chezmoi configuration. Do not regenerate an existing
+config solely because chezmoi reports a changed config template; back up and
+review the local configuration first.
+
+The lifecycle is explicit:
+- run_onchange_before_00: packages;
+- managed files, symlinks and pinned Base46 external;
+- run_onchange_after_05: repository hooks;
+- after_10/35 and once_after_36: opt-in hardware steps;
+- after_15: checksum-pinned user apps (existing differing executables preserved and reported);
+- after_20: enable declared services for later startup, not --now or restart;
+- after_30: KeePass browser integration and bounded Syncthing setup;
+- after_40: missing theme/scale/chrome generation;
+- after_50: missing bundled wallpaper seeding;
+- after_90: agent-skill synchronization.
+
+Termgram 0.1.50 and Stream Tube 1.0.5 restore from verified official release
+archives. Stream Tube's upstream icon is pinned, but an existing customized
+non-executable icon is explicitly preserved. Existing installed app binaries
+must match their pins or the helper reports drift rather than downgrading.
+
+### 7.3 Verify and update
+
+```sh
+chezmoi apply --dry-run
+bash "$(chezmoi source-path)/scripts/dots-doctor.sh"
+chezmoi verify --exclude=scripts
+python3 "$(chezmoi source-path)/scripts/test-provisioning.py"
 ```
+
+For actual package reconciliation after reviewing changes, use chezmoi apply.
+The doctor checks package closure, pinned applications, managed file drift
+and service residency; it does not apply changes. The test harness uses
+temporary home directories, renders and syntax-checks hooks, and applies files
+with scripts excluded. Optional --release-cache DIR tests pinned archives.
+
+### 7.4 Audit result (2026-12-07 / 08, local source)
+
+Live inventory: 1309 installed packages, 355 explicit at initial audit; 128
+previously declared requirements, 10 initially missing. Revised manifests:
+253 declared, 250 satisfied on the matching live laptop, with git-lfs,
+starship and zoxide missing as repository packages (local starship/zoxide
+binaries already exist); 119 installed explicit packages remain outside the
+active manifests and are captured in the reference inventory. No unavailable
+required repository packages in the current sync databases; explicit AUR names
+queried and available. No package installation or broad apply performed.
+
+Passed: all three clean-home profile init/render/apply-without-scripts/verify
+tests, opt-in hardware hook syntax, exact pinned app extraction and repeat
+installation without modifying files, Base46 checksum, isolated theme
+generation (349 source / 331 unique themes), generated UI chrome and headless
+Sway config validation. GTK live publication and Sway IPC warnings in the
+namespace were expected without a real graphical session. The final corrected
+test job is 1d776038591a2b67793b2ec6739d4180; theme job
+bc5f04f8294be0f31079ac8d11c2aefc; Sway config job
+e550240c2d12449bd76235e80ffb1181. Live package check job
+f0bec86c8a6e5bb2c6c773ca454b91a1; residency findings zero.
+
+Not yet proven: full fresh-OS boot, real package transactions on a clean
+system, user/system service activation, AUR builds, login/GPU/device permissions,
+root configuration closure, private credentials and external application data.
+Custom local binaries, private/third-party tools, agent gateways, VM images,
+game installs, browser sessions, data and hardware-specific /etc settings
+are not automatically restored merely by running chezmoi init. Review the
+explicit reference inventory and existing subsystem runbooks before promoting
+additional packages or root files. The installed machine has pre-existing
+source/live drift, deliberately preserved, and the new source changes are
+not broadly applied. Publication of the validated source is separate from the full fresh-machine acceptance test.
+Backup and test evidence: ~/.local/state/dots-repro-audit-D111w1/.
 
 **Reader cleanup (2026-11-29):** Removed zathura, zathura-cb, zathura-djvu, zathura-pdf-mupdf, zathura-ps and libmupdf with a dependency-checked exact pacman transaction (57.98 MiB installed size); no broad orphan cleanup. Snap-pac root pre/post snapshots 748/749 verified. None of these packages was in the declarative package manifests. PdfCraft 0.22.0-1 preserved. No additional always-running service; pre/post service-residency audit reported zero lifecycle findings.
 

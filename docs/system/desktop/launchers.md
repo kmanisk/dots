@@ -1,5 +1,11 @@
 # Desktop launchers and on-demand menus
 
+**Fresh-machine provisioning (2026-12-07/08, source):** pinned Base46 external, theme compiler and generated UI state initialized after files; missing Stream Tube and Termgram restored from checksum-pinned upstream releases. Isolated theme and file tests passed; existing live theme preserved.
+
+**2026-12-07 Stream Tube installation (deployed):** Installed upstream stable v1.0.5 Linux x86_64 user tarball from https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases/tag/v1.0.5; verified release SHA-256 06bec72aab659b63e98c4ae5e38c40358f231ddb50dd4c5d3f5da1db5a84d470. Reviewed upstream install.sh before executing unprivileged. Binary ~/.local/bin/streamtube (58825752 bytes), user icon and desktop entry; managed desktop template and streamtube scheme default synchronized, unrelated MIME entries preserved. Existing mpv 1:0.42.0-3.1/libmpv.so.2 and FFmpeg 2:9.1-2.1 reused; no system packages or services installed. Fish PATH, binary comparison, library resolution and desktop validation passed. Isolated transient startup produced native Wayland xdg_shell window app_id streamtube, Settings - Stream Tube, PID 258302; startup memory 366012 KiB RSS / 334680 KiB PSS. Test unit stopped, no remaining app process. Video playback and Google sign-in not tested; yt-dlp not installed (optional for downloads). Launch via app menu or streamtube; reinstall from verified upstream tarball. Archive and installer retained at ~/.local/state/streamtube-install-Hnl82Z/. No browser extension installed.
+
+**2026-12-06 bookmarks correction (deployed):** Replaced obsolete kmanisk/tufdots label and URL with kmanisk/dots in dot_config/rofi/favorites.list and its live target. Native Foto and fallback menus share this list. All other entries preserved; source/live parity and row format validated. No process restart or renderer change.
+
 **2026-12-06 shared focus visibility (deployed):** Every system-palette Foto/Fuzzel selector, including power, apps, Bluetooth, bookmarks and other action menus, inherits the compiler's contrast-safe selection roles through generated fuzzel.ini. The Rofi fallback layouts and GTK split/web menus use the same palette (Rofi via generated rofi.rasi). Selection surface >=3:1 against the menu background, selected text and match >=4.5:1. Tested 330 palettes, parsed 14 Rofi layouts and captured synthetic power menus in Foto/Fuzzel/Rofi under a separate headless compositor; no actual power action executed. Open menus read the palette at their next invocation. No extra process at idle.
 
 **2026-12-06 recorder cheatsheet (deployed):** The recorder uses the existing xremap service and on-demand controller. The cheatsheet now lists Alt+R/Caps+9 for recording and Alt+P for pause/resume; removed the two obsolete overlay actions. The native settings UI is available through the Fish command gsr-config, with no idle recorder process.
@@ -114,7 +120,7 @@ Existing names beginning with rofi- are compatibility entrypoints, not evidence 
 | Menu | Shortcut / entrypoint | Normal backend |
 |---|---|---|
 | Application launcher | Alt+Space / fuzzel compatibility wrapper | Patched Foto (--desktop) |
-| Theme picker | Alt+Shift+M, Ctrl+Shift+M / rofi-theme | Patched Foto |
+| Theme picker | Alt+Shift+M / rofi-theme | Patched Foto |
 | Bookmarks | Alt+B, Alt+Shift+B, Alt+U / rofi-favorites | Patched Foto |
 | Web search | Super+/, Alt+S / rofi-websearch | Patched Foto |
 | Command palette | Super+Enter, Super+Ctrl+Space / system-palette | Patched Foto |

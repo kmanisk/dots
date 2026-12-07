@@ -2,6 +2,10 @@
 
 This directory documents the visual boot stack configurations (GRUB menu themes, Plymouth splash screens, and mkinitcpio initramfs hooks) on the ASUS TUF Gaming F16 running CachyOS.
 
+## Fresh-machine provisioning
+
+The workstation bootstrap assumes an already working kernel, initramfs, bootloader and EFI installation. The generic Sway profiles do not configure GRUB, Plymouth, EFI entries or disk layouts. The matching ASUS/CachyOS profile declares its boot-related package requirements; sensitive login, KVMFR and storage hooks require an explicit hardware opt-in. Bootloader themes and machine-specific boot settings remain manual recovery/provisioning steps. See [SYSTEM-REPRODUCIBILITY.md](../system/SYSTEM-REPRODUCIBILITY.md). Isolated profile and hook rendering passed; physical boot is not yet tested.
+
 ---
 
 ## Boot Stacks

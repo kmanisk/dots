@@ -32,7 +32,7 @@ games_root = "/mnt/Games"
 type = "generic"
 gpu_strategy = "integrated"
 display_primary = "eDP-1"
-display_resolution = "1920x1080@60Hz"
+display_resolution = "auto"
 display_scale = "1.0"
 storage_type = "ssd"
 filesystem = "ext4"
@@ -73,20 +73,20 @@ tearing_opt = true
 
 # 2. Generic Portable Linux Fallback
 [machines.generic-linux]
-description = "Generic Linux Workstation"
+description = "Generic Sway Workstation"
 os = "linux"
 distribution = "arch"
 hardware_profile = "generic-laptop"
 
 [machines.generic-linux.providers]
-package_manager = "pacman"
+package_manager = "paru"
 greeter = "none"
 login_mode = "native"
 fallback_greeter = "ly"
 bootloader = "grub"
 network = "networkmanager"
 dns = "systemd-resolved"
-xremap = "none"
+xremap = "user-service"
 audio = "pipewire-standard"
 browser_secret_store = "basic"
 
@@ -95,7 +95,37 @@ gaming = false
 development = true
 asus_ctl = false
 bluetooth = true
-i3 = true
+i3 = false
+sway = true
+snapper = false
+hdr = false
+tearing_opt = false
+
+[machines.generic-gaming]
+description = "Generic Sway Gaming Workstation"
+os = "linux"
+distribution = "arch"
+hardware_profile = "generic-laptop"
+
+[machines.generic-gaming.providers]
+package_manager = "paru"
+greeter = "none"
+login_mode = "native"
+fallback_greeter = "ly"
+bootloader = "grub"
+network = "networkmanager"
+dns = "systemd-resolved"
+xremap = "user-service"
+audio = "pipewire-standard"
+browser_secret_store = "basic"
+
+[machines.generic-gaming.features]
+gaming = true
+development = true
+asus_ctl = false
+bluetooth = true
+i3 = false
+sway = true
 snapper = false
 hdr = false
 tearing_opt = false

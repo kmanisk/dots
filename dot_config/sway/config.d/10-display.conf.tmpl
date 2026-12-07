@@ -2,6 +2,7 @@
 # 10-display.conf — Output, Cursor, Borders & Theme Colors
 # ==============================================================================
 
+{{ if eq (default "generic-linux" .machine) "asus-tuf-f16" -}}
 # Output Configuration (Internal Display @ 165Hz)
 # UI scale is owned by generated 99-ui-scale.conf; omit scale here so there is
 # only one source of truth for compositor scaling.
@@ -21,6 +22,7 @@ output eDP-2 {
     max_render_time off
 }
 
+{{ end -}}
 # Cursor: explicit theme + size (24)
 seat * xcursor_theme phinger-cursors-gruvbox-material 24
 
@@ -34,9 +36,5 @@ hide_edge_borders --i3 smart
 # Dynamic Theme Colors (NvChad base46 palette)
 include ~/.local/state/theme/sway.conf
 
-# Re-apply mode-aware hardware vibrance on session start & sway reload
-exec_always --no-startup-id ~/.local/bin/apply-vibrance
-
-# Force Xwayland primary output (prevents coordinate mapping desync in X11/Xwayland apps like Steam)
-exec_always --no-startup-id sh -c 'for out in eDP-1 eDP-2; do xrandr 2>/dev/null | grep -q "^$out connected" && xrandr --output "$out" --primary && break; done'
-
+{{ if eq (default "generic-linux" .machine) "asus-tuf-f16" -}}
+#{{ end -}}

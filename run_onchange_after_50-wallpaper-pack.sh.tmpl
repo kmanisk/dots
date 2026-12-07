@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Seed missing bundled images only.
+set -euo pipefail
+src={{ joinPath .chezmoi.sourceDir "wallpapers" | shellQuote }}
+dest="$HOME/.local/share/wallpapers"
+mkdir -p "$dest"
+for img in "$src"/blxss_*.jpg; do
+    [[ -f "$img" ]] || continue
+    [[ -e "$dest/${img##*/}" ]] || cp -a -- "$img" "$dest/${img##*/}"
+done

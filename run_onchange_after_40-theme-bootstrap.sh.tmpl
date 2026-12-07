@@ -1,0 +1,23 @@
+{{- if eq .chezmoi.os "linux" -}}
+#!/usr/bin/env bash
+# Fresh-home theme prerequisites; never replace an existing selected theme.
+# Compiler: {{ include "dot_config/scripts/appearance/executable_theme-set" | sha256sum }}
+# Sync: {{ include "dot_config/scripts/appearance/executable_theme-sync" | sha256sum }}
+set -euo pipefail
+state="$HOME/.local/state/theme"
+if [[ ! -s "$state/sway.conf" || ! -s "$state/swaybar.conf" || ! -s "$state/name" ]]; then
+    theme=omarchy-gruvbox
+    if [[ -s "$state/name" ]]; then read -r theme < "$state/name"; fi
+    "$HOME/.local/bin/theme-sync"
+    "$HOME/.local/bin/theme-set" "$theme" --no-nvim
+    test -s "$state/sway.conf" && test -s "$state/swaybar.conf" && test -s "$state/name"
+fi
+# Seed scale/chrome only when absent; never change a live selected scale.
+scale_file="$HOME/.config/sway/config.d/99-ui-scale.conf"
+if [[ ! -e "$scale_file" ]]; then
+    printf '# Generated initial scale; ui-scale owns subsequent changes.\noutput "*" scale {{ if eq (default "generic-linux" .machine) "asus-tuf-f16" }}1.35{{ else }}1{{ end }}\n' > "$scale_file"
+fi
+if [[ ! -s "$HOME/.config/sway/config.d/99-ui-chrome.conf" ]]; then
+    env -u SWAYSOCK "$HOME/.local/bin/ui-sync" --quiet
+fi
+{{ end -}}

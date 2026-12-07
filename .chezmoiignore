@@ -76,3 +76,15 @@ KEYBOARD_WORKFLOW.md
 {{ if not (stat "/mnt/Games/NonSteamGames/Anger Foot/Anger Foot.exe") }}
 .local/share/applications/proton-anger-foot.desktop
 {{ end }}
+
+# Private repository instructions and non-state audit metadata.
+AGENTS.md
+CLAUDE.md
+.nes.json*
+{{ if ne $machineKey "asus-tuf-f16" }}
+.config/systemd/user/asus-speaker-dsp.service
+.config/systemd/user/pipewire.service.wants/asus-speaker-dsp.service
+.config/systemd/user/bt-keyboard-reconnect.service
+.config/pipewire/asus-tuf-dax/**
+.config/wireplumber/wireplumber.conf.d/40-dax-speaker-route.conf
+{{ end }}

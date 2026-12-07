@@ -1,0 +1,39 @@
+{{- if eq .chezmoi.os "linux" -}}
+#!/usr/bin/env bash
+# Implementation: {{ include "scripts/reconcile-packages.sh" | sha256sum }}
+# Manifest hashes:
+{{- range (list "common.txt" "linux-core.txt" "sway.txt" "audio.txt" "development.txt" "gaming.txt" "nvidia.txt" "asus.txt" "aur-explicit.txt" "aur-asus.txt" "cachyos.txt") }}
+# {{ . }}: {{ include (printf "packages/%s" .) | sha256sum }}
+{{- end }}
+{{- $key := default "generic-linux" .machine }}
+{{- $m := index .machines $key }}
+{{- if not $m }}{{ fail (printf "Unknown machine %q" $key) }}{{ end }}
+set -euo pipefail
+{{ if eq $key "asus-tuf-f16" -}}
+if ! grep -qi 'FX608JH' /sys/class/dmi/id/product_name || ! grep -Eq '^ID="?cachyos"?$' /etc/os-release; then
+    echo "asus-tuf-f16 requires the matching ASUS FX608JH on CachyOS. Select a generic profile otherwise." >&2
+    exit 1
+fi
+{{ end -}}
+lists=(common.txt linux-core.txt)
+{{ if $m.features.sway -}}
+lists+=(sway.txt)
+{{ end -}}
+{{ if $m.features.development -}}
+lists+=(development.txt)
+{{ end -}}
+{{ if hasPrefix "pipewire" $m.providers.audio -}}
+lists+=(audio.txt)
+{{ end -}}
+{{ if $m.features.gaming -}}
+lists+=(gaming.txt)
+{{ end -}}
+{{ if $m.features.asus_ctl -}}
+lists+=(asus.txt nvidia.txt cachyos.txt)
+{{ end -}}
+lists+=(--mixed aur-explicit.txt)
+{{ if $m.features.asus_ctl -}}
+lists+=(aur-asus.txt)
+{{ end -}}
+exec bash {{ joinPath .chezmoi.sourceDir "scripts/reconcile-packages.sh" | shellQuote }} "${DOTS_PACKAGE_MODE:---apply}" "${lists[@]}"
+{{ end -}}

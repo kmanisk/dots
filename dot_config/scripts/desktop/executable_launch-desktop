@@ -4,7 +4,7 @@
 # ==============================================================================
 
 SESSION_FILE="$HOME/.session_choice"
-SESSION="plasma"
+SESSION="sway"
 
 if [ -f "$SESSION_FILE" ]; then
     CHOICE=$(tr -d '[:space:]' < "$SESSION_FILE")
@@ -12,7 +12,7 @@ if [ -f "$SESSION_FILE" ]; then
 fi
 
 # Apply mode-aware display vibrance before compositor claims DRM master
-if [ -x "$HOME/.local/bin/apply-vibrance" ]; then
+if [ "$SESSION" != "sway" ] && [ -d /sys/class/firmware-attributes/asus-armoury ] && [ -x "$HOME/.local/bin/apply-vibrance" ]; then
     "$HOME/.local/bin/apply-vibrance" >/dev/null 2>&1 || true
 fi
 

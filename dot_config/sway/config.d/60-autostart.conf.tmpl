@@ -41,4 +41,6 @@ exec_always --no-startup-id sh -c '[ -f "$HOME/.config/current_wallpaper" ] && s
 exec --no-startup-id ~/.local/bin/keep-awake init
 
 # Auto-connect Katana Bluetooth Keyboard on session start
+{{ if eq (default "generic-linux" .machine) "asus-tuf-f16" -}}
 exec --no-startup-id ~/.local/bin/bt-katana >/dev/null 2>&1 &
+{{ end -}}
