@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# VODKA Linux-only desktop launcher; never run the shared Windows installation.
+set -euo pipefail
+state="$HOME/.local/share/vodka-linux"
+runtime="$state/runtime-0.7.1"
+tk="$state/tk-8.6.16"
+game='/mnt/Games/NonSteamGames/Grand Theft Auto VI/game/game_scarlett_master.exe'
+[[ $(findmnt -T /mnt/Games -n -o TARGET) == /mnt/Games && -f "$game" ]] || { echo 'Games volume is not mounted or title is missing.' >&2; exit 1; }
+export VODKA_RUNNER=proton
+export PROTONPATH="$HOME/.local/share/Steam/steamapps/common/Proton - Experimental"
+export WINEPREFIX="$state/proton"
+export LARP_LINUX_DATA="$state/data"
+export LARP_LINUX_CACHE=/mnt/Games/Other/VODKA-Linux/cache
+export LARP_DLSS_PATH="$runtime/dlss"
+export LARP_STREAMLINE_DIR="$runtime/streamline"
+export LARP_SDL_PATH="$runtime"
+export PROTON_ENABLE_NVAPI=1
+export LARP_RESOLUTION=1920x1080 LARP_FRAME_RATE=60
+unset LARP_MFG_UNLOCKER
+export MANGOHUD=1
+case "${1:-}" in
+    --check) exec bash "$runtime/linux/setup.sh" --check ;;
+    --print-env) exec bash "$runtime/linux/run.sh" --print-env "$game" -- --console series-s --prepare-mode balanced ;;
+    --dry-run) exec bash "$runtime/linux/run.sh" --dry-run "$game" -- --console series-s --prepare-mode balanced ;;
+    --play)
+        mkdir -p "$state/logs"
+        exec bash "$runtime/linux/run.sh" "$game" -- --console series-s --prepare-mode balanced >>"$state/logs/launcher.log" 2>&1 ;;
+    ''|"$game"|--gui-check) ;;
+    *) echo 'Use vodka-linux [--check|--print-env|--dry-run|--play|--gui-check].' >&2; exit 2 ;;
+esac
+# Load the verified app-local Tk runtime only in the GUI Python process.
+# Restore the original library path before any Proton child process starts.
+exec env VODKA_ORIGINAL_LD_LIBRARY_PATH="${LD_LIBRARY_PATH-}" LD_LIBRARY_PATH="$tk/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" TK_LIBRARY="$tk/usr/lib/tk8.6" python3 -B -c '
+import os, runpy, sys
+from pathlib import Path
+import tkinter
+original = os.environ.pop("VODKA_ORIGINAL_LD_LIBRARY_PATH")
+if original:
+    os.environ["LD_LIBRARY_PATH"] = original
+else:
+    os.environ.pop("LD_LIBRARY_PATH", None)
+script = Path(sys.argv[1])
+if sys.argv[2] == "--gui-check":
+    mod = runpy.run_path(str(script))
+    root = tkinter.Tk()
+    root.withdraw()
+    path = mod["config_path"]()
+    launcher = mod["Launcher"](root, path)
+    root.update_idletasks()
+    root.destroy()
+    print("VODKA Linux desktop launcher constructed successfully")
+else:
+    sys.argv = [str(script)]
+    runpy.run_path(str(script), run_name="__main__")
+' "$runtime/linux/launcher.py" "${1:-}"

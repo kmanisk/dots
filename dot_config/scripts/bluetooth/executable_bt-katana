@@ -1,30 +1,13 @@
 #!/usr/bin/env bash
-# bt-katana — Instant connection helper for Katana S K2 keyboard
+# Ask the single native reconnect owner to schedule a connection.
+# The service owns all automatic/resume/manual-shortcut attempts.
 set -euo pipefail
-
-# Prefer the Fn+X profile paired to this host; still discover a replacement pairing.
-MAC=$(bluetoothctl devices 2>/dev/null | awk '
-    $2 == "6C:3A:B3:21:55:D5" { preferred = $2 }
-    /Katana/ && !fallback { fallback = $2 }
-    END { if (preferred) print preferred; else if (fallback) print fallback }
-' || true)
-if [[ -z "$MAC" ]]; then
-    MAC="6C:3A:B3:21:55:D5"
-fi
-
-# If already connected, exit cleanly. xremap watches device changes itself,
-# and the udev keyboard rule is a second attachment backstop.
-if bluetoothctl info "$MAC" 2>/dev/null | grep -q "Connected: yes"; then
-    echo "Katana S K2 ($MAC) is already connected."
+if ! systemctl --user is-active --quiet bt-keyboard-reconnect.service; then
+    systemctl --user start bt-keyboard-reconnect.service
     exit 0
 fi
-
-echo "Connecting to Katana S K2 ($MAC)..."
-bluetoothctl unblock "$MAC" >/dev/null 2>&1 || true
-
-if bluetoothctl connect "$MAC" && bluetoothctl info "$MAC" 2>/dev/null | grep -q "Connected: yes"; then
-    echo "Katana S K2 connected successfully."
-else
-    echo "Connection not verified. Ensure keyboard is powered on and tap a key to wake it from sleep." >&2
+if ! busctl --user call org.local.BluetoothReconnect /org/local/BluetoothReconnect \
+    org.local.BluetoothReconnect RequestKeyboardConnect; then
+    printf 'Bluetooth reconnect service is starting or unavailable; no competing Connect call sent.\n' >&2
     exit 1
 fi

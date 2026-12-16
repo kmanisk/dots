@@ -152,25 +152,74 @@ def scan_tree_and_route(cmd_sock):
             traverse(child)
     traverse(tree)
 
-# Steam windows own the same scale lock used by native/non-Steam launchers.
-# Match identifiers, never titles. EA/Steam client windows do not qualify.
-STEAM_GAME_RE = re.compile(r"^(?:steam_app_[1-9][0-9]*|bf4(?:_x86)?(?:\.exe)?)$", re.I)
+# Game windows share the launcher scale lock. CS2 keeps its protected policy.
+STEAM_APP_RE = re.compile(r"^steam_app_([1-9][0-9]*)$", re.I)
+CS2_RE = re.compile(r"^(?:cs2(?:\.exe)?|counter-strike 2|steam_app_730)$", re.I)
+CLIENT_RE = re.compile(r"^(?:steam|steamwebhelper|steam_proton|steam-runtime|gameoverlayui|eadesktop(?:\.exe)?|ealauncher(?:\.exe)?|eabackgroundservice(?:\.exe)?|origin(?:\.exe)?|socialclubhelper(?:\.exe)?|launcher\.exe)$", re.I)
+NON_GAME_STEAM = {"0", "730", "228980", "1493710", "1628350", "4183110", "2180100", "2805730", "993090"}
+DIRECT_GAME_RE = re.compile(r"^(?:bf[14](?:_x86)?|battlefield1|eldenring|darksouls[a-z0-9]*|gtaiv|playgtaiv|sekiro|farcry[a-z0-9]*|dyinglight[a-z0-9]*|hll[a-z0-9]*|hellletloose[a-z0-9]*|armoredcore[a-z0-9]*|robocopunfinishedbusiness|bloodborne|bb-probe|larp)(?:\.exe)?$", re.I)
+
+
+def process_game_evidence(pid):
+    """Read bounded same-user process metadata; do not log environment or args."""
+    try:
+        proc = Path("/proc") / str(int(pid))
+        if proc.stat().st_uid != os.getuid():
+            return set(), False
+        with (proc / "environ").open("rb") as f:
+            entries = f.read(131072).split(b"\0")
+        ids = set()
+        for entry in entries:
+            key, _, value = entry.partition(b"=")
+            if key in (b"SteamAppId", b"SteamGameId", b"STEAM_COMPAT_APP_ID") and value.isdigit():
+                if value != b"0":
+                    ids.add(value.decode("ascii"))
+        with (proc / "cmdline").open("rb") as f:
+            args = f.read(65536).split(b"\0")
+        game_path = False
+        for arg in args:
+            path = os.fsdecode(arg).replace("\\", "/")
+            if path.lower().startswith("z:/"):
+                path = path[2:]
+            if path.startswith("/mnt/Games/NonSteamGames/") and path.lower().endswith(".exe"):
+                game_path = True
+                break
+        return ids, game_path
+    except (OSError, ValueError, TypeError):
+        return set(), False
+
+
+def game_window(con):
+    pid = con.get("pid")
+    if not pid:
+        return False
+    props = con.get("window_properties") or {}
+    ids = tuple(x or "" for x in (con.get("app_id"), props.get("class"), props.get("instance")))
+    if any(CS2_RE.fullmatch(x) or CLIENT_RE.fullmatch(x) for x in ids):
+        return False
+    ident = " ".join(ids)
+    if MEDIA_AND_APPS_RE.search(ident) or BROWSER_RE.search(ident) or PIP_RE.search(con.get("name") or ""):
+        return False
+    app_ids = {m.group(1) for x in ids if (m := STEAM_APP_RE.fullmatch(x))}
+    if app_ids & NON_GAME_STEAM:
+        return False
+    if app_ids:
+        return True
+    process_ids, game_path = process_game_evidence(pid)
+    if process_ids & NON_GAME_STEAM:
+        return False
+    return bool(process_ids or game_path or any(DIRECT_GAME_RE.fullmatch(x) for x in ids))
 
 
 def steam_outputs(tree):
     result = set()
-    def walk(node, output=None, workspace=None):
+    def walk(node, output=None):
         if node.get("type") == "output":
             output = node.get("name")
-        if node.get("type") == "workspace":
-            workspace = node.get("num")
-        props = node.get("window_properties") or {}
-        ids = (node.get("app_id"), props.get("class"), props.get("instance"))
-        if (node.get("pid") and workspace == 4 and output and
-                any(STEAM_GAME_RE.fullmatch(x or "") for x in ids)):
+        if output and game_window(node):
             result.add(output)
         for child in node.get("nodes", []) + node.get("floating_nodes", []):
-            walk(child, output, workspace)
+            walk(child, output)
     walk(tree)
     return result
 
@@ -215,9 +264,9 @@ class SteamScale:
                 current = self.outputs().get(self.output, {}).get("scale")
                 if current is not None and abs(current - 1) < 0.001:
                     if self.set_scale(self.output, self.old):
-                        log(f"STEAM SCALE restore {self.output} -> {self.old:.4g}")
+                        log(f"GAME SCALE restore {self.output} -> {self.old:.4g}")
                     else:
-                        log("STEAM SCALE restore failed; use ui-scale apply")
+                        log("GAME SCALE restore failed; use ui-scale apply")
         finally:
             self.lock.close()
             self.lock = None
@@ -253,10 +302,10 @@ class SteamScale:
             return
         self.changed = self.set_scale(output, 1)
         if self.changed:
-            log(f"STEAM SCALE {output} {self.old:.4g} -> 1")
+            log(f"GAME SCALE {output} {self.old:.4g} -> 1")
         else:
             self.release()
-            log("STEAM SCALE request failed")
+            log("GAME SCALE request failed")
 
 
 def main():

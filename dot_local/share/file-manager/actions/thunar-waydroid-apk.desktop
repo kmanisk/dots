@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Action
+Name=Install in Waydroid
+Icon=waydroid
+Profiles=default;
+TargetContext=true
+
+[X-Action-Profile default]
+Name=Default
+Exec=waydroid-apk-install %f
+Basenames=*.apk;*.APK;
+MimeTypes=all/allfiles;
+SelectionCount==1
+ExecutionMode=Normal

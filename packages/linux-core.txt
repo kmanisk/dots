@@ -7,6 +7,7 @@ linux-firmware
 man-db
 man-pages
 networkmanager
+wireguard-tools
 polkit
 sudo
 udiskie

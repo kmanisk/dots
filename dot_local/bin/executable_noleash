@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# NoLeash: all application, model and runtime data on the Games partition.
+set -euo pipefail
+base=/mnt/Games/Other/AI/noleash
+mountpoint -q /mnt/Games || { echo 'NoLeash: mount /mnt/Games first.' >&2; exit 1; }
+app="$base/app/noleash.py"
+runtime="$base/runtime/current"
+[[ -f "$app" ]] || { echo "NoLeash app missing: $app" >&2; exit 1; }
+export NOLEASH_HOME="$base/state" OLLAMA_MODELS="$base/models"
+export HOME="$base/ollama-home" XDG_CACHE_HOME="$base/cache" XDG_CONFIG_HOME="$base/state/config" XDG_DATA_HOME="$base/state/data"
+export TMPDIR="$base/tmp" PYTHONDONTWRITEBYTECODE=1
+export OLLAMA_HOST=127.0.0.1:11435 OLLAMA_NO_CLOUD=1
+export PATH="$runtime/bin:$PATH"
+umask 077
+case "${1:-}" in
+    detect|list|pick|fit|phone|--help|-h|--version)
+        exec python3 "$app" "$@"
+        ;;
+esac
+[[ -x "$runtime/bin/ollama" ]] || { echo "NoLeash runtime installation pending. See $base/install-record/." >&2; exit 1; }
+# All inference commands share one loopback server scoped to the command.
+exec 9>"${XDG_RUNTIME_DIR:-/run/user/$UID}/noleash-session.lock"
+flock -n 9 || { echo 'NoLeash is already running or installing a model.' >&2; exit 1; }
+if ss -Hltn 'sport = :11435' | grep -q .; then
+    echo 'Port 11435 already in use; refusing to take over another service.' >&2
+    exit 1
+fi
+log="$base/state/ollama-serve.log"
+"$runtime/bin/ollama" serve >"$log" 2>&1 9>&- &
+server=$!
+cleanup() {
+    kill -TERM "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+ready=0
+for ((i=0;i<120;i++)); do
+    if ! kill -0 "$server" 2>/dev/null; then break; fi
+    if curl -fsS --max-time 1 http://127.0.0.1:11435/api/version >/dev/null 2>&1; then ready=1; break; fi
+    sleep .25
+done
+[[ "$ready" == 1 ]] || { echo "Ollama startup failed. See $log" >&2; exit 1; }
+# Default is chat after setup; retain the upstream guided installer otherwise.
+if [[ $# == 0 ]] && "$runtime/bin/ollama" show my-ai >/dev/null 2>&1; then
+    python3 "$app" chat
+else
+    python3 "$app" "$@"
+fi

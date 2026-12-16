@@ -1,1 +1,58 @@
-/* Foto palette is loaded through the generated native GTK theme. */
+/* Foto palette is loaded through the generated native GTK theme.
+ * Thunar-only geometry: independent of ui-sync font rewriting and palette.
+ */
+/* GTK3 square geometry: shared by PCManFM, Thunar and portal file dialogs.
+ * Geometry only; keep the generated Foto palette and widget spacing.
+ */
+* {
+  border-radius: 0;
+}
+
+window.thunar {
+  font-family: "Iosevka Nerd Font Mono", monospace;
+  font-size: 14px;
+}
+window.thunar *,
+window.thunar *:hover,
+window.thunar *:selected,
+window.thunar *:checked,
+window.thunar *:active {
+  border-radius: 0;
+}
+window.thunar treeview {
+  -GtkTreeView-vertical-separator: 1;
+  -GtkTreeView-horizontal-separator: 3;
+}
+window.thunar treeview cell {
+  padding: 0 3px;
+}
+window.thunar toolbar,
+window.thunar .location-bar {
+  padding: 0;
+  margin: 0;
+}
+window.thunar toolbar button,
+window.thunar .location-bar button,
+window.thunar button.location-button {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 1px 4px;
+  margin: 0 1px;
+}
+window.thunar toolbar entry,
+window.thunar .location-bar entry {
+  min-height: 20px;
+  padding: 1px 4px;
+}
+window.thunar treeview header button {
+  min-height: 18px;
+  padding: 1px 4px;
+}
+window.thunar scrollbar slider {
+  min-width: 4px;
+  min-height: 4px;
+}
+window.thunar statusbar {
+  padding: 1px 4px;
+  margin: 0;
+}

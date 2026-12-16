@@ -1,0 +1,508 @@
+#!/usr/bin/env python3
+"""Scan PE imports for a non-Steam Windows game and auto-install missing runtime dependencies."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+API_SET_PREFIXES = ("api-ms-win-", "ext-ms-win-")
+
+PHYSX_PATTERNS = (
+    "physxcudart",
+    "physxloader",
+    "physxcore",
+    "physxdevice",
+    "physxcooking",
+    "physxextensions",
+    "nxcharacter",
+)
+
+DIRECTX_PATTERNS = (
+    "d3dx9_",
+    "d3dx10_",
+    "d3dx11_",
+    "d3dcompiler_",
+    "xinput1_",
+    "x3daudio1_",
+    "xapofx1_",
+    "xactengine",
+)
+
+VCRUN_MAP = {
+    "80": "vcrun2005",
+    "90": "vcrun2008",
+    "100": "vcrun2010",
+    "110": "vcrun2012",
+    "120": "vcrun2013",
+    "140": "vcrun2022",
+}
+
+# Local proxy/loader DLLs that commonly shadow Wine builtins (e.g., 0xZeOn winmm.dll, ASI/mod loaders)
+PROXY_BUILTIN_DLLS = {
+    "winmm.dll",
+    "version.dll",
+    "winhttp.dll",
+    "dinput8.dll",
+    "dsound.dll",
+    "msacm32.dll",
+}
+
+
+def rva_to_offset(rva: int, sections: list[tuple[int, int, int, int]]) -> int | None:
+    for vaddr, vsize, raw_ptr, raw_size in sections:
+        span = max(vsize, raw_size)
+        if vaddr <= rva < vaddr + span:
+            return raw_ptr + (rva - vaddr)
+    return None
+
+
+def read_cstr(data: bytes, offset: int) -> str:
+    end = data.find(b"\x00", offset)
+    if end == -1:
+        return ""
+    return data[offset:end].decode("ascii", errors="ignore")
+
+
+def parse_pe_imports(path: Path) -> tuple[int, list[str]]:
+    """Return (bits, imported_dlls_lowercase) for a PE32/PE32+ file, or (0, []) if invalid."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return 0, []
+
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return 0, []
+
+    pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+    if pe_off + 24 > len(data) or data[pe_off : pe_off + 4] != b"PE\x00\x00":
+        return 0, []
+
+    num_sections = struct.unpack_from("<H", data, pe_off + 6)[0]
+    opt_size = struct.unpack_from("<H", data, pe_off + 20)[0]
+    opt_off = pe_off + 24
+    if opt_off + opt_size > len(data) or opt_size < 96:
+        return 0, []
+
+    magic = struct.unpack_from("<H", data, opt_off)[0]
+    if magic == 0x10B:
+        bits = 32
+        dd_off = opt_off + 96
+    elif magic == 0x20B:
+        bits = 64
+        dd_off = opt_off + 112
+    else:
+        return 0, []
+
+    if dd_off + 16 > opt_off + opt_size:
+        return bits, []
+
+    import_rva, import_size = struct.unpack_from("<II", data, dd_off + 8)
+    if import_rva == 0 or import_size == 0:
+        return bits, []
+
+    sec_off = opt_off + opt_size
+    sections: list[tuple[int, int, int, int]] = []
+    for i in range(num_sections):
+        off = sec_off + i * 40
+        if off + 40 > len(data):
+            break
+        vsize, vaddr, raw_size, raw_ptr = struct.unpack_from("<IIII", data, off + 8)
+        sections.append((vaddr, vsize, raw_ptr, raw_size))
+
+    imp_off = rva_to_offset(import_rva, sections)
+    if imp_off is None:
+        return bits, []
+
+    imports: list[str] = []
+    pos = imp_off
+    while pos + 20 <= len(data):
+        ilt_rva, _, _, name_rva, iat_rva = struct.unpack_from("<IIIII", data, pos)
+        if ilt_rva == 0 and name_rva == 0 and iat_rva == 0:
+            break
+        if name_rva:
+            name_off = rva_to_offset(name_rva, sections)
+            if name_off is not None:
+                dll = read_cstr(data, name_off).strip().lower()
+                if dll:
+                    imports.append(dll)
+        pos += 20
+
+    return bits, imports
+
+
+def index_dir_dlls(directory: Path, recursive: bool = False) -> set[str]:
+    found: set[str] = set()
+    if not directory.is_dir():
+        return found
+    iterator = directory.rglob("*") if recursive else directory.iterdir()
+    for entry in iterator:
+        try:
+            if entry.is_file() or entry.is_symlink():
+                low = entry.name.lower()
+                if low.endswith(".dll") or low.endswith(".drv") or low.endswith(".ocx"):
+                    found.add(low)
+        except OSError:
+            continue
+    return found
+
+
+def find_game_exe(target: Path) -> Path:
+    if target.is_file():
+        return target.resolve()
+    if not target.is_dir():
+        raise FileNotFoundError(f"target not found: {target}")
+    skip = ("unins", "setup", "install", "crash", "redist", "vcredist", "update", "dxsetup", "benchmark", "physx", "pbsvc")
+    candidates: list[Path] = []
+    for root, dirs, files in os.walk(target):
+        depth = len(Path(root).relative_to(target).parts)
+        if depth > 3:
+            dirs[:] = []
+            continue
+        for f in files:
+            low = f.lower()
+            if low.endswith(".exe") and not any(k in low for k in skip):
+                candidates.append(Path(root) / f)
+    if not candidates:
+        raise FileNotFoundError(f"no game .exe found under {target}")
+    candidates.sort()
+    folder_lc = target.name.lower()
+    for c in candidates:
+        if c.stem.lower() == folder_lc:
+            return c.resolve()
+    return candidates[0].resolve()
+
+
+def resolve_prefix(prefix_arg: str | None, game_dir: Path) -> Path:
+    compat_root = Path.home() / ".local/share/Steam/steamapps/compatdata"
+    if prefix_arg:
+        p = Path(prefix_arg)
+        return p if p.is_absolute() else compat_root / prefix_arg
+    slug = re.sub(r"[^a-z0-9]+", "-", game_dir.name.lower()).strip("-")
+    return compat_root / slug
+
+
+def resolve_proton(proton_arg: str | None) -> Path:
+    if proton_arg:
+        return Path(proton_arg)
+    return Path.home() / ".local/share/Steam/compatibilitytools.d/proton-cachyos-slr/proton"
+
+
+def scan_missing_imports(exe_path: Path, prefix_dir: Path) -> dict[str, list[str]]:
+    """Return {missing_dll_lower: [source_binaries]} for hard PE imports."""
+    exe_dir = exe_path.parent
+    local_dirs = [exe_dir]
+    if (exe_dir / "PhysXLocal").is_dir():
+        local_dirs.append(exe_dir / "PhysXLocal")
+
+    local_dlls: set[str] = set()
+    for d in local_dirs:
+        local_dlls |= index_dir_dlls(d, recursive=False)
+
+    win_dir = prefix_dir / "pfx/drive_c/windows"
+    sys32_dlls = index_dir_dlls(win_dir / "system32", recursive=False)
+    syswow64_dlls = index_dir_dlls(win_dir / "syswow64", recursive=False)
+
+    binaries_to_scan: list[Path] = [exe_path]
+    for d in local_dirs:
+        for entry in sorted(d.iterdir()):
+            if entry.is_file() and entry.name.lower().endswith(".dll"):
+                binaries_to_scan.append(entry)
+
+    missing: dict[str, list[str]] = {}
+    for bin_path in binaries_to_scan:
+        bits, imports = parse_pe_imports(bin_path)
+        if bits == 0:
+            continue
+        sys_dlls = syswow64_dlls if (bits == 32 and syswow64_dlls) else sys32_dlls
+        known = local_dlls | sys_dlls
+        for dll in imports:
+            if dll.startswith(API_SET_PREFIXES):
+                continue
+            if dll not in known:
+                missing.setdefault(dll, []).append(bin_path.name)
+
+    return missing
+
+
+def find_bundled_installer(search_dirs: list[Path], pattern: str) -> Path | None:
+    rx = re.compile(pattern, re.IGNORECASE)
+    for base in search_dirs:
+        if not base.is_dir():
+            continue
+        for root, dirs, files in os.walk(base):
+            depth = len(Path(root).relative_to(base).parts)
+            if depth > 4:
+                dirs[:] = []
+                continue
+            for f in sorted(files):
+                if rx.search(f):
+                    return Path(root) / f
+    return None
+
+
+def proton_env(prefix_dir: Path, appid: str) -> dict[str, str]:
+    env = os.environ.copy()
+    env["STEAM_COMPAT_CLIENT_INSTALL_PATH"] = str(Path.home() / ".local/share/Steam")
+    env["STEAM_COMPAT_DATA_PATH"] = str(prefix_dir)
+    env["SteamAppId"] = appid
+    env["SteamGameId"] = appid
+    return env
+
+
+def run_proton_installer(proton: Path, prefix_dir: Path, appid: str, installer: Path, args: list[str]) -> int:
+    print(f"==> Running bundled installer: {installer.name} {' '.join(args)}")
+    res = subprocess.run(
+        [str(proton), "run", str(installer), *args],
+        env=proton_env(prefix_dir, appid),
+        check=False,
+    )
+    return res.returncode
+
+
+def run_winetricks(proton: Path, prefix_dir: Path, verbs: list[str]) -> int:
+    wt = shutil.which("winetricks")
+    if not wt:
+        print("nonsteam-deps: winetricks not found; skipping verb install", file=sys.stderr)
+        return 1
+    env = os.environ.copy()
+    env["WINEPREFIX"] = str(prefix_dir / "pfx")
+    wine_bin = proton.parent / "files/bin/wine"
+    wineserver_bin = proton.parent / "files/bin/wineserver"
+    if wine_bin.is_file():
+        env["WINE"] = str(wine_bin)
+    if wineserver_bin.is_file():
+        env["WINESERVER"] = str(wineserver_bin)
+    print(f"==> Running winetricks -q {' '.join(verbs)}")
+    res = subprocess.run([wt, "-q", *verbs], env=env, check=False)
+    return res.returncode
+
+
+def plan_remedies(
+    missing: dict[str, list[str]],
+    search_dirs: list[Path],
+) -> tuple[list[tuple[str, Path, list[str]]], list[str]]:
+    """Return (bundled_installers, winetricks_verbs)."""
+    bundled: list[tuple[str, Path, list[str]]] = []
+    verbs: list[str] = []
+    seen_verbs: set[str] = set()
+
+    def add_verb(v: str) -> None:
+        if v not in seen_verbs:
+            seen_verbs.add(v)
+            verbs.append(v)
+
+    missing_names = sorted(missing.keys())
+
+    # 1. PhysX
+    if any(any(p in dll for p in PHYSX_PATTERNS) for dll in missing_names):
+        physx_exe = find_bundled_installer(search_dirs, r"PhysX.*SystemSoftware.*\.exe$")
+        if physx_exe is None:
+            physx_exe = find_bundled_installer(search_dirs, r"^PhysX.*\.exe$")
+        if physx_exe is not None:
+            bundled.append(("PhysX", physx_exe, ["/quiet"]))
+        else:
+            add_verb("physx")
+
+    # 2. DirectX
+    dx_missing = [dll for dll in missing_names if any(p in dll for p in DIRECTX_PATTERNS)]
+    if dx_missing:
+        dxsetup = find_bundled_installer(search_dirs, r"^DXSETUP\.exe$")
+        if dxsetup is not None:
+            bundled.append(("DirectX", dxsetup, ["/silent"]))
+        else:
+            if any(d.startswith("d3dx9_") for d in dx_missing):
+                add_verb("d3dx9")
+            if any(d.startswith("d3dx10_") for d in dx_missing):
+                add_verb("d3dx10")
+            if any(d.startswith("d3dx11_") for d in dx_missing):
+                add_verb("d3dx11_43")
+            if any(d.startswith("d3dcompiler_") for d in dx_missing):
+                add_verb("d3dcompiler_47")
+            if any(d.startswith("xinput1_") for d in dx_missing):
+                add_verb("xinput")
+            if any(d.startswith("xactengine") or d.startswith("x3daudio1_") for d in dx_missing):
+                add_verb("xact")
+
+    # 3. Visual C++ runtimes
+    for dll in missing_names:
+        m = re.match(r"^(?:msvcr|msvcp|vcruntime|vcomp|concrt|mfc|atl)(80|90|100|110|120|140)", dll)
+        if m:
+            verb = VCRUN_MAP.get(m.group(1))
+            if verb:
+                add_verb(verb)
+
+    # 4. OpenAL
+    if any(d in ("openal32.dll", "wrap_oal.dll") for d in missing_names):
+        oal = find_bundled_installer(search_dirs, r"^oalinst\.exe$")
+        if oal is not None:
+            bundled.append(("OpenAL", oal, ["/s"]))
+        else:
+            add_verb("openal")
+
+    return bundled, verbs
+
+
+def detect_proxy_overrides(exe_dir: Path) -> list[str]:
+    """Return sorted stems (e.g. ['winmm']) for local proxy DLLs shadowing Wine builtins."""
+    found: set[str] = set()
+    if not exe_dir.is_dir():
+        return []
+    for entry in exe_dir.iterdir():
+        if entry.is_file() and entry.name.lower() in PROXY_BUILTIN_DLLS:
+            found.add(entry.stem.lower())
+    return sorted(found)
+
+
+def ensure_user_reg_overrides(prefix_dir: Path, stems: list[str], dry_run: bool = False) -> list[str]:
+    """Add missing native,builtin entries under [Software\\Wine\\DllOverrides] in pfx/user.reg."""
+    if not stems:
+        return []
+    user_reg = prefix_dir / "pfx/user.reg"
+    if not user_reg.is_file():
+        return []
+    text = user_reg.read_text(encoding="utf-8", errors="ignore")
+    lines = text.splitlines()
+    section_idx = None
+    for idx, line in enumerate(lines):
+        if line.strip().lower().startswith("[software\\\\wine\\\\dlloverrides]"):
+            section_idx = idx
+            break
+
+    existing: set[str] = set()
+    if section_idx is not None:
+        for line in lines[section_idx + 1 :]:
+            s = line.strip()
+            if s.startswith("["):
+                break
+            m = re.match(r'^"([^"]+)"=', s)
+            if m:
+                existing.add(m.group(1).lower())
+
+    needed = [st for st in stems if st not in existing]
+    if not needed:
+        return []
+    if dry_run:
+        return needed
+
+    new_entries = [f'"{st}"="native,builtin"' for st in needed]
+    if section_idx is not None:
+        lines = lines[: section_idx + 1] + new_entries + lines[section_idx + 1 :]
+    else:
+        lines.extend(["", "[Software\\\\Wine\\\\DllOverrides]", *new_entries])
+    user_reg.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return needed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Audit and auto-install missing Windows DLL dependencies for a Proton prefix.")
+    parser.add_argument("target", help="Path to game .exe or game root directory")
+    parser.add_argument("--prefix", help="Compatdata prefix name or path")
+    parser.add_argument("--proton", help="Path to Proton executable")
+    parser.add_argument("--appid", default="0", help="Steam AppID metadata")
+    parser.add_argument("--redist-dir", action="append", default=[], help="Extra directory to search for bundled installers")
+    parser.add_argument("--check-only", action="store_true", help="Only scan and report missing DLLs")
+    parser.add_argument("--dry-run", action="store_true", help="Show planned actions without modifying the prefix")
+    args = parser.parse_args()
+
+    target = Path(args.target).resolve()
+    exe_path = find_game_exe(target)
+    game_dir = target if target.is_dir() else exe_path.parent
+    prefix_dir = resolve_prefix(args.prefix, game_dir)
+    proton = resolve_proton(args.proton)
+
+    if not proton.is_file():
+        print(f"nonsteam-deps: Proton runner not found: {proton}", file=sys.stderr)
+        return 1
+
+    pfx_win = prefix_dir / "pfx/drive_c/windows/system32"
+    if not pfx_win.is_dir():
+        if args.check_only or args.dry_run:
+            print(f"nonsteam-deps: prefix not yet initialized: {prefix_dir}")
+            return 0
+        print(f"==> Initializing Proton prefix: {prefix_dir}")
+        prefix_dir.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [str(proton), "run", "cmd.exe", "/c", "exit"],
+            env=proton_env(prefix_dir, args.appid),
+            check=False,
+        )
+
+    missing = scan_missing_imports(exe_path, prefix_dir)
+    proxy_stems = detect_proxy_overrides(exe_path.parent)
+    if proxy_stems:
+        if args.check_only or args.dry_run:
+            pending = ensure_user_reg_overrides(prefix_dir, proxy_stems, dry_run=True)
+            if pending:
+                print(f"[plan] Add Wine native,builtin overrides in user.reg: {', '.join(pending)}")
+        else:
+            added = ensure_user_reg_overrides(prefix_dir, proxy_stems, dry_run=False)
+            if added:
+                print(f"==> Added Wine native,builtin overrides to user.reg: {', '.join(added)}")
+
+    if not missing:
+        print("==> Dependency audit: all PE imports satisfied.")
+        return 0
+
+    print("==> Missing PE DLL imports detected:")
+    for dll, owners in sorted(missing.items()):
+        sample = ", ".join(owners[:3])
+        if len(owners) > 3:
+            sample += f" (+{len(owners) - 3} more)"
+        print(f"  - {dll} (imported by: {sample})")
+
+    search_dirs = [game_dir]
+    # When invoked with a nested binary (e.g. Binaries/Win64/Game.exe), include ancestor dirs
+    # up to 2 levels without escaping into NonSteamGames root.
+    cur = exe_path.parent
+    for _ in range(2):
+        parent = cur.parent
+        if parent == cur or parent.name.lower() == "nonsteamgames":
+            break
+        if parent not in search_dirs:
+            search_dirs.append(parent)
+        cur = parent
+    for d in args.redist_dir:
+        p = Path(d)
+        if p not in search_dirs:
+            search_dirs.append(p)
+    bundled, verbs = plan_remedies(missing, search_dirs)
+
+    if args.check_only or args.dry_run:
+        for label, inst, flags in bundled:
+            print(f"[plan] Run {label} installer: {inst} {' '.join(flags)}")
+        if verbs:
+            print(f"[plan] Run winetricks: {' '.join(verbs)}")
+        if not bundled and not verbs:
+            print("[plan] No automatic installer mapping for remaining DLLs.")
+        return 0
+
+    for label, inst, flags in bundled:
+        rc = run_proton_installer(proton, prefix_dir, args.appid, inst, flags)
+        if rc != 0:
+            print(f"nonsteam-deps: warning: {label} installer exited {rc}", file=sys.stderr)
+
+    if verbs:
+        rc = run_winetricks(proton, prefix_dir, verbs)
+        if rc != 0:
+            print(f"nonsteam-deps: warning: winetricks exited {rc}", file=sys.stderr)
+
+    remaining = scan_missing_imports(exe_path, prefix_dir)
+    if not remaining:
+        print("==> Dependency audit after remediation: all PE imports satisfied.")
+        return 0
+
+    print("==> Remaining unresolved PE imports:")
+    for dll, owners in sorted(remaining.items()):
+        print(f"  - {dll} (imported by: {', '.join(owners[:3])})")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

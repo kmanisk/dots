@@ -1,5 +1,13 @@
 # Non-Steam Game Download, Extraction & Setup Guide
 
+**2026-12-13 COP BASTARD — completed and removed (verified):** At owner request, removed `/mnt/Games/NonSteamGames/COP_BASTARD` (8,462,787,072 allocated bytes) and `~/.local/share/Steam/steamapps/compatdata/cop-bastard` (407,887,872 allocated bytes, including local prefix state). Verified exact paths, no nested mounts or active process references, both directories absent, all sibling installations preserved, and removal of exactly one menu entry plus its live/canonical desktop shortcut. Registry source/live parity passed. Games-volume free space increased by 8,462,786,560 bytes; home free space increased by 54,849,536 bytes during the operation (Btrfs sharing and concurrent activity may affect reclamation). No unrelated process termination, global configuration change or publication. Evidence: `~/.local/state/cop-bastard-retire-lfsdzQ/`; job `3190e599d3b34b3a05c9c51cc167ee5e` exit 0. Goal storage full; local receipt retained. Supersedes the earlier installation record.
+
+**Non-Steam game skill auto-routing (2026-12-13):** Added an early mandatory routing rule to canonical `AGENTS.md` for ChatGPT web sessions using Veyl/BridgeDev. Automatically select and read the current installed skill for downloaded-game extraction/setup requests. The enabled Veyl snapshot was refreshed on 2026-12-13. Local CLI and authenticated ChatGPT MCP returned the same 6,664 bytes as the canonical skill (SHA-256 925b53ec12717fb0ffc4d88d85ebd7d9312dbd01122374f9fd57ba83cf3a7a98). No catalog permission, service, or launcher changes.
+
+**Non-Steam install skill — extraction/setup scope (2026-12-13):** Updated the canonical and installed `non-steam-game-install` skill to prioritize existing archives, bounded staged extraction, existing Proton registration, static verification, and exact archive cleanup without automatic game launch. Downloading is optional only when requested. Personal Markdown copy: `docs/personal/non-steam-game-install.md`. Source/live/copy parity verified; no launcher behavior or game files changed.
+
+**2026-12-13 COP BASTARD — non-Steam setup (static verification):** Extracted the existing user-provided archive to `/mnt/Games/NonSteamGames/COP_BASTARD/` using bounded 7z extraction; 293 game files, 8,462,136,712 bytes, CRC checks passed. Registered only the game executable with CachyOS SLR, MangoHud, LSFG 2x and isolated `cop-bastard` prefix; menu source/live parity and desktop validation passed. Native display handling uses existing launcher; in-game settings and actual launch remain untested. No authentication changes or bundled installer execution. Original archive removed after verification (2,419,646,385 bytes). Evidence and registry backups: `~/.local/state/cop-bastard-install-TQY6cl/`; extraction job `4567f66cd2a738141361523dcbfa2ee5` exit 0. Goal storage full; task-local record retained.
+
 ## Purpose & Scope
 
 This document details the standardized workstation procedure for downloading, decompressing, configuring, and registering non-Steam Windows games on CachyOS/Sway. It ensures that downloads achieve maximum network throughput via multi-connection segmentation, extraction does not disrupt active gaming sessions (e.g., Elden Ring, CS2), Wine/Proton compatibility is consistently evaluated against ProtonDB, games render at true native 1920x1200 resolution at 165Hz with direct scanout, Lossless Scaling (LSFG 2x) and MangoHud operate out of the box, and full integration into the `Alt + G` Rofi launcher is maintained.
@@ -14,6 +22,7 @@ This document details the standardized workstation procedure for downloading, de
   - Dynamic Rofi Games Menu: `~/.config/rofi/custom-games.list` (`Alt + G`)
   - Desktop Entry: `~/.local/share/applications/proton-<slug>.desktop`
   - Canonical Launcher: `~/.local/bin/nonsteam-run`
+  - Dependency Auditor: `~/.local/bin/nonsteam-deps`
   - Registrar: `~/.local/bin/proton-add-game`
 
 ## Critical Operational Invariants
@@ -49,11 +58,23 @@ This document details the standardized workstation procedure for downloading, de
 
 ## Operational Workflow
 
-### 1. Direct Download
+### 1. Automated Fish Pipeline (`nonsteam-install`)
+
+The autoloaded Fish function `dot_config/fish/functions/nonsteam-install.fish` (with completions in `dot_config/fish/completions/nonsteam-install.fish`) automates steps 1 through 8 from a single URL or local archive path:
+
+```fish
+nonsteam-install [OPTIONS] <URL|ARCHIVE_PATH> [TITLE]
+```
+
+It can also be invoked with no arguments to auto-detect a URL or archive path from the Wayland clipboard (`wl-paste`) or pick an archive from `/mnt/Games/Downloads/`, or triggered directly from `Alt+G` (`rofi-games` → `Install / Add Game (URL or Archive)`). It downloads URLs via `aria2c` into `/mnt/Games/Downloads/` using `--file-allocation=none --disk-cache=0` (required on `/mnt/Games` NTFS3 where `fallocate`/`ftruncate` and write-cache flush fail with `EINVAL`), extracts with `7z x -mmt=4` into an isolated staging directory under `/mnt/Games/NonSteamGames/`, strips root repack clutter (`_CommonRedist`, `CommonRedist`, `Redist`, `Read_Me_Instructions.txt`, `*.url`) when a game directory is present, cleans the inferred game title, locates and `chmod +x`s the primary `.exe`, resolves the Steam AppID (from `steam_appid.txt` or Steam Store search) and prints the ProtonDB summary, registers the game via `proton-add-game` (never auto-launching), validates the generated `.desktop` file, runs `nonsteam-deps` (`dot_config/scripts/gaming/executable_nonsteam-deps`) to scan PE32/PE32+ imports against the prefix (`system32`/`syswow64`) and automatically install missing PhysX, DirectX, VC++ runtimes, or OpenAL from bundled installers or `winetricks`, and removes the downloaded archive unless `--keep-archive` is passed.
+
+### 2. Direct Download (Manual)
 
 ```bash
 nice -n 10 ionice -c 2 -n 4 aria2c \
   --enable-rpc=false \
+  --file-allocation=none \
+  --disk-cache=0 \
   -x 16 \
   -s 16 \
   -k 1M \
@@ -150,7 +171,8 @@ Registers to:
 `rofi-games` (`Alt + G`) dynamically tracks `/mnt/Games/NonSteamGames`:
 - Only games physically present in `/mnt/Games/NonSteamGames` are presented.
 - Phantom and Steam-only entries (e.g. Bloodborne, Counter-Strike 2, Steam library) are omitted from `Alt + G`.
-- Any unregistered folder placed in `/mnt/Games/NonSteamGames` is auto-detected on launch and added dynamically with `nonsteam-run --mangohud --lsfg 2x`.
+- Any unregistered folder placed in `/mnt/Games/NonSteamGames` is auto-detected on launch with a cleaned display title and optional `steam_appid.txt` lookup, and launched with `nonsteam-run --mangohud --lsfg 2x`.
+- `Install / Add Game (URL or Archive)` prompts in `foto-menu` (with clipboard URL/archive and `/mnt/Games/Downloads` archive suggestions) and opens `foot` running `nonsteam-install` to automate download, extraction, title/AppID/ProtonDB lookup, bundled PhysX install, and registration.
 - Bottom utilities (`Configure LSFG (GUI)` and `Kill game`) remain available.
 
 #### Verified Profiles

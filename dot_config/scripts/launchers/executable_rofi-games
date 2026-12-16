@@ -43,10 +43,11 @@ if [ -f "$CUSTOM_REG" ]; then
             rtarget="$(realpath "$target" 2>/dev/null || true)"
             rns="$(realpath "$NONSTEAM_DIR" 2>/dev/null || true)"
             if [[ "$rtarget" == "$rns"* ]]; then
-                options+=("$title")
-                CMD_MAP["$title"]="$cmd"
                 rel="${rtarget#$rns/}"
                 top="${rel%%/*}"
+                case "${top,,}" in vodka-*|allan-*|leila-*) continue ;; esac
+                options+=("$title")
+                CMD_MAP["$title"]="$cmd"
                 known_dirs+=("$rns/$top")
             fi
         fi
@@ -71,6 +72,8 @@ if [ -d "$NONSTEAM_DIR" ]; then
     for d in "$NONSTEAM_DIR"/*; do
         [ -d "$d" ] || continue
         base=$(basename "$d")
+        # Windows-only portable compatibility builds are not Linux game entries.
+        case "${base,,}" in vodka-*|allan-*|leila-*) continue ;; esac
         case "$base" in
             _CommonRedist|Portable|\$RECYCLE.BIN|.Trash*|"ELDEN RING"|"Elden Ring") continue ;;
         esac
@@ -96,24 +99,66 @@ if [ -d "$NONSTEAM_DIR" ]; then
                         break
                     fi
                 done
-                options+=("$base")
-                CMD_MAP["$base"]="nonsteam-run --mangohud --lsfg 2x \"$target_exe\""
+                clean_title=$(printf '%s' "$base" | sed -E 's/[-._ ]+(SteamRIP\.com|SteamRIP|FitGirl|DODI|Repack|ElAmigos|GOG|Portable|RUNE|TENOKE|CODEX|SKIDROW|P2P).*$//I; s/[._]+/ /g; s/[[:space:]]+/ /g; s/^ | $//g')
+                [ -n "$clean_title" ] || clean_title="$base"
+                auto_appid=""
+                exe_parent=$(dirname "$target_exe")
+                for aidf in "$exe_parent/steam_appid.txt" "$d/steam_appid.txt"; do
+                    if [ -f "$aidf" ]; then
+                        cand_id=$(head -n 1 "$aidf" | tr -d '[:space:]')
+                        if [[ "$cand_id" =~ ^[0-9]+$ ]] && [ "$cand_id" != "480" ]; then
+                            auto_appid="$cand_id"
+                            break
+                        fi
+                    fi
+                done
+                options+=("$clean_title")
+                if [ -n "$auto_appid" ]; then
+                    CMD_MAP["$clean_title"]="nonsteam-run --mangohud --lsfg 2x --appid $auto_appid \"$target_exe\""
+                else
+                    CMD_MAP["$clean_title"]="nonsteam-run --mangohud --lsfg 2x \"$target_exe\""
+                fi
             fi
         fi
     done
 fi
 
 # 5. Gaming Utilities
+options+=("Install / Add Game (URL or Archive)")
+CMD_MAP["Install / Add Game (URL or Archive)"]="internal:install-game"
 options+=("Configure LSFG (GUI)")
 CMD_MAP["Configure LSFG (GUI)"]="$HOME/.local/bin/lsfg-vk-ui"
 options+=("Kill game")
-CMD_MAP["Kill game"]="killgame"
+CMD_MAP["Kill game"]="killgame --workspace 4"
 
 chosen=$(printf '%s\n' "${options[@]}" | "$HOME/.local/bin/foto-menu" --dmenu --only-match --override='key-bindings.execute=Return KP_Enter' --override=key-bindings.execute-input=none --override=key-bindings.execute-or-next=none --override=key-bindings.next-with-wrap=Tab --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "Game ❯ " --width 50) || exit 0
 [ -z "$chosen" ] && exit 0
 
 case "$chosen" in
-    "Kill game") killgame ;;
+    "Kill game") killgame --workspace 4 ;;
+    "Install / Add Game (URL or Archive)")
+        suggestions=()
+        if command -v wl-paste >/dev/null 2>&1; then
+            clip_val=$(wl-paste -n 2>/dev/null | head -n 1 | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
+            if [[ "$clip_val" =~ ^https?:// ]] || { [ -f "$clip_val" ] && [[ "${clip_val,,}" =~ \.(rar|zip|7z|tar\.gz|tgz|tar\.xz|tar\.zst)$ ]]; }; then
+                suggestions+=("Clipboard: $clip_val")
+            fi
+        fi
+        if [ -d "/mnt/Games/Downloads" ]; then
+            while IFS= read -r -d '' arc; do
+                suggestions+=("$arc")
+            done < <(find "/mnt/Games/Downloads" -maxdepth 1 -type f \( -iname '*.rar' -o -iname '*.zip' -o -iname '*.7z' -o -iname '*.tar.*' \) -print0 2>/dev/null | sort -z)
+        fi
+        if [ "${#suggestions[@]}" -gt 0 ]; then
+            install_input=$(printf '%s\n' "${suggestions[@]}" | "$HOME/.local/bin/foto-menu" --dmenu --no-sort --minimal-lines --override=main.image-size-ratio=0 --prompt "Install (URL/Archive) > " --placeholder "Paste link or archive path..." --mesg "Paste Buzzheavier/direct link or local archive path, or pick below" --width 72) || exit 0
+        else
+            install_input=$("$HOME/.local/bin/foto-menu" --dmenu --prompt-only "Install (URL/Archive) > " --placeholder "Paste link or archive path..." --mesg "Paste Buzzheavier/direct link or local archive path" --width 72 </dev/null) || exit 0
+        fi
+        install_input="${install_input#Clipboard: }"
+        install_input=$(printf '%s' "$install_input" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
+        [ -n "$install_input" ] || exit 0
+        ( nohup foot -T "nonsteam-install" -e fish -lc 'nonsteam-install "$argv[1]"; echo ""; read -P "Press Enter to close..."' "$install_input" >/dev/null 2>&1 & )
+        ;;
     "Configure LSFG (GUI)") ( nohup "$HOME/.local/bin/lsfg-vk-ui" >/dev/null 2>&1 & ) ;;
     "ELDEN RING Randomizer (Reroll Seed)") ( nohup eldenring-randomizer-gui >/dev/null 2>&1 & ) ;;
     "ELDEN RING Fog Gate Randomizer (GUI)") ( nohup eldenring-fog-gui >/dev/null 2>&1 & ) ;;

@@ -23,7 +23,7 @@ In accordance with system resource discipline (anti-bloat and zero unnecessary b
 The mount is defined in `/etc/fstab` with strict user mapping and timeouts:
 
 ```fstab
-gdrive: /home/onyx/Cloud/GoogleDrive rclone rw,noauto,nofail,_netdev,x-systemd.automount,x-systemd.idle-timeout=120,allow_other,uid=1000,gid=1000,args2env,config=/home/onyx/.config/rclone/rclone.conf,cache_dir=/home/onyx/.cache/rclone,vfs_cache_mode=full,vfs_cache_max_size=5G,dir_cache_time=12h,poll_interval=0 0 0
+gdrive: /mnt/cloud/GoogleDrive rclone rw,noauto,nofail,_netdev,x-systemd.automount,x-systemd.idle-timeout=120,allow_other,uid=1000,gid=1000,args2env,config=/home/onyx/.config/rclone/rclone.conf,cache_dir=/home/onyx/.cache/rclone,vfs_cache_mode=full,vfs_cache_max_size=5G,dir_cache_time=12h,poll_interval=0 0 0
 ```
 
 ### Key Options Explained
@@ -32,7 +32,7 @@ gdrive: /home/onyx/Cloud/GoogleDrive rclone rw,noauto,nofail,_netdev,x-systemd.a
 | :--- | :--- |
 | `noauto,nofail` | Prevents boot hangs if offline; boot proceeds without waiting for network. |
 | `_netdev` | Flags filesystem as requiring active network connectivity. |
-| `x-systemd.automount` | Creates an on-demand virtual trigger on `/home/onyx/Cloud/GoogleDrive`. Accessing the directory invokes the mount and may wait for Google Drive network requests. |
+| `x-systemd.automount` | Creates an on-demand virtual trigger on `/mnt/cloud/GoogleDrive`. Accessing the directory invokes the mount and may wait for Google Drive network requests. |
 | `x-systemd.idle-timeout=120` | Unmounts the filesystem and terminates the rclone process after 2 minutes of idle time. |
 | `allow_other,uid=1000,gid=1000` | Ensures user ownership and standard file access permissions across graphical and CLI applications. |
 | `vfs_cache_mode=full` | Supports random-access reads and writes, local file caching, and streaming. |
@@ -54,7 +54,7 @@ user_allow_other
 The Google Drive remote (`gdrive:`) is structured strictly into 5 top-level categories. No loose files or unsorted folders reside in the remote root directory.
 
 ```
-/home/onyx/Cloud/GoogleDrive/ (gdrive:)
+/mnt/cloud/GoogleDrive/ (gdrive:)
 ├── 1_Documents/
 │   ├── Academics/                 # Practicals, course projects, research presentations
 │   ├── Books to Read/             # Literature and reference epubs/documents
@@ -116,11 +116,17 @@ gdrive path      # Print the mount location
 
 ### Implementation and access
 
-The helper is managed by chezmoi at `dot_local/bin/executable_gdrive`. It resolves systemd mount unit names from `$HOME/Cloud/GoogleDrive` with systemd-escape. Status is read-only and does not access the cloud. The up action checks the automount, bounds directory access to 30 seconds, and verifies the mount is active. Down is an explicit normal systemd stop, not a forced/lazy unmount: close cloud files and finish transfers first. The automount remains armed. `gdrive path` prints the current mount path.
+The helper is managed by chezmoi at `dot_config/scripts/storage/executable_gdrive`. It resolves systemd mount unit names from `/mnt/cloud/GoogleDrive` with systemd-escape. Status is read-only and does not access the cloud. The up action checks the automount, bounds directory access to 30 seconds, and verifies the mount is active. Down is an explicit normal systemd stop, not a forced/lazy unmount: close cloud files and finish transfers first. The automount remains armed. `gdrive path` prints the current mount path.
 
-Open in Thunar via Ctrl+L and enter `~/Cloud/GoogleDrive`. Do not create a compatibility symlink in /mnt: metadata traversal of the link could reintroduce the stall.
+Open in Thunar via Ctrl+L and enter `/mnt/cloud/GoogleDrive`. Do not create a compatibility symlink under the home directory: recursive metadata traversal could trigger the remote mount.
 
-### Relocation (2026-11-27)
+### Current relocation (2026-12-09)
+
+**2026-12-09 Google Drive relocation (deployed):** Moved the existing systemd rclone automount to /mnt/cloud/GoogleDrive, outside home. The intermediate cloud directory prevents ordinary top-level /mnt listings from directly statting the automount. No home compatibility symlink. Old mount was inactive, no rclone process, zero VFS metadata files; stopped old automount, changed only its fstab target, armed the new automount, removed empty old directory, and deployed the updated gdrive helper. Read-only cold access succeeded in 1.507 s, top-level /mnt listing in 10 ms without activating rclone. Verified fuse.rclone at the new location, no cloud mount under home, zero VFS write metadata, generated automount and unchanged 120-second idle timeout. Existing cache, credentials, local disk mounts and cloud data preserved. Backup: /var/backups/gdrive-mnt-relocation.Q52WoVcG/. No force unmount, new daemon or publication.
+
+Recursive scans of /mnt/cloud or /mnt itself can still trigger the automount. Use filesystem-bound scans (ncdu -x /home/onyx or du -x), and explicitly exclude /mnt/cloud for recursive scans of /mnt. The local VFS cache remains in ~/.cache/rclone; it is local disk usage, not a traversal of the remote drive. The old November relocation below is historical and superseded. For rollback, close cloud files and finish uploads, allow normal unmount, stop the new automount, recreate the old empty directory, restore the saved fstab and helper files, reload systemd and start the old automount. Never force unmount a busy mount.
+
+### Historical relocation (2026-11-27; superseded 2026-12-09)
 
 User authorized moving the systemd automount outside /mnt to isolate network metadata requests from local disk browsing. Before migration, the old mount was inactive, the automount waiting, rclone absent and cache metadata empty. Changed only the Google Drive fstab mountpoint, stopped the idle old automount, reloaded systemd, armed the new automount and removed the empty old directory with rmdir. Local NTFS mounts, cloud contents, cache and credential file were preserved. A cold read-only directory listing at the new path succeeded in 1.288 s; /mnt listing with cold cloud stayed at 3.58 ms without mounting it, and warm-cloud /mnt listings took 3.21–5.11 ms. Previous cloud statfs measured 469 ms. Idle timeout remains 120 seconds. Helper up/status/path tested. No new persistent sync service. Automatic idle unmount verified live: mount entered active state at 21:17:27 IST and inactive state at 21:20:08 IST on 2026-11-27, with the automount still waiting, timeout 120 seconds, and no rclone process.
 

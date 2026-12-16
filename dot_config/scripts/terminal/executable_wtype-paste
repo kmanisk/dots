@@ -1,30 +1,34 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# wtype-paste: send the correct clipboard-paste shortcut to the focused window.
-#
-# Terminals need Ctrl+Shift+V. Everything else needs Ctrl+V. Sending a combined
-# Ctrl+Shift+Alt+Super+V (the previous behaviour in the screenshot tools) is not
-# a paste shortcut in any application, so the clipboard never reached the prompt.
-#
-# Usage:
-#   wtype-paste            # detect the focused window via swaymsg
-#   wtype-paste footclient # explicit app_id / class override
-# ==============================================================================
+# Route paste by focused application and clipboard MIME, without reading payloads.
 set -euo pipefail
-
-app="${1:-}"
-
-if [ -z "$app" ]; then
-    app=$(swaymsg -t get_tree 2>/dev/null \
-        | jq -r '.. | select(.focused? == true) | (.app_id // .window_properties.class // "")' 2>/dev/null \
-        | head -n 1 || true)
+focused_client() {
+    swaymsg -t get_tree -r 2>/dev/null | jq -c 'first(.. | objects | select(.focused? == true and (.type == "con" or .type == "floating_con")) | {id, app: (.app_id // .window_properties.class // "")}) // empty' 2>/dev/null
+}
+# Keep this exact ID matcher in sync with the xremap terminal clipboard rule.
+terminal_pattern='^(foot(client)?|scratch-term|scratch-notes|concord-term|dc-term|alacritty|kitty|wezterm|org\.wezfurlong\.wezterm|xterm|st|urxvt|rxvt-unicode|gnome-terminal(-server)?|org\.gnome\.(terminal|console|ptyxis)|konsole|org\.kde\.konsole|ghostty|com\.mitchellh\.ghostty|tilix|com\.gexperts\.tilix|terminator|xfce4-terminal|org\.xfce\.terminal|mate-terminal|lxterminal|qterminal|cosmic-term|com\.system76\.cosmicterm)$'
+original=$(focused_client) || exit 0
+[[ -n "$original" ]] || exit 0
+app=$(jq -r '.app' <<< "$original")
+app=${app,,}
+if [[ "${1:-}" == --terminal ]]; then
+    [[ "$app" =~ $terminal_pattern ]] || exit 0
+    # Let xremap finish its physical modifier transition.
+    sleep 0.05
+elif [[ -n "${1:-}" && "${1,,}" != unknown ]]; then
+    [[ "${1,,}" == "$app" ]] || exit 0
 fi
-
-case "${app,,}" in
-    *foot*|*alacritty*|*kitty*|*wezterm*|*term*)
-        exec wtype -M ctrl -M shift -k v -m shift -m ctrl
-        ;;
-    *)
-        exec wtype -M ctrl -k v -m ctrl
-        ;;
-esac
+shift_paste=false
+if [[ "$app" =~ $terminal_pattern ]]; then
+    shift_paste=true
+    # A TUI can consume Ctrl+V and fetch image bytes itself; a terminal's
+    # text-paste action cannot transmit image/png as terminal input.
+    types=$(timeout 1 wl-paste --list-types 2>/dev/null) || types=''
+    if grep -qi '^image/' <<< "$types"; then shift_paste=false; fi
+fi
+# Do not deliver a delayed keystroke into a different window.
+current=$(focused_client) || exit 0
+[[ "$current" == "$original" ]] || exit 0
+if $shift_paste; then
+    exec wtype -M ctrl -M shift -k v -m shift -m ctrl
+fi
+exec wtype -M ctrl -k v -m ctrl

@@ -250,7 +250,7 @@ def main():
     except (OSError, json.JSONDecodeError, TypeError):
         pass
 
-    wallpaper_ok = wallpaper_ok and not invalid_wallpaper_sources
+    wallpaper_ok = wallpaper_ok and not invalid_wallpaper_sources and not (borrowed_wallpaper_count or semantic_wallpaper_count or color_matched_count or shared_mapping_count)
     # Repository images are intentionally lazy and are not count-capped. Missing
     # local upstream bytes are healthy because first use hydrates only that repository.
     # The shared Wallhaven manifest is historical maintenance data, not a runtime source.
@@ -274,10 +274,8 @@ def main():
     print(f"  Cava:                   {status_label(cava_ok, '(visualizer)')}")
     print(f"  Rofi:                   {status_label(rofi_ok)}")
     wallpaper_note = (
-        f"({own_wallpaper_count} own Omarchy; {borrowed_wallpaper_count} exact/alias donors; "
-        f"{semantic_wallpaper_count} semantic donors; {color_matched_count} color-matched; {solid_fallback_count} solid fallback; "
-        f"{hydrated_repository_count} hydrated; "
-        f"{shared_mapping_count} historical shared mappings; largest repo set {wallpaper_max})"
+        f"({own_wallpaper_count} own repositories; {solid_fallback_count} solid fallback; "
+        f"{hydrated_repository_count} hydrated; shared pool retired; largest repo set {wallpaper_max})"
     )
     if invalid_wallpaper_sources:
         wallpaper_note += f" invalid={len(invalid_wallpaper_sources)}"

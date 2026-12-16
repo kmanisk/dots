@@ -3,6 +3,13 @@
 # Change only runtime output scale before the game enumerates its display modes.
 set -euo pipefail
 (($#)) || { echo 'Usage: steam-native-scale COMMAND [ARGS...]' >&2; exit 2; }
+# CS2 owns its own protected scale lifecycle.
+if [[ "${SteamAppId:-}" == 730 || "${SteamGameId:-}" == 730 || "${STEAM_COMPAT_APP_ID:-}" == 730 ]]; then
+    exec "$@"
+fi
+for arg in "$@"; do
+    case "${arg##*/}" in cs2|cs2.exe|cs2-launch) exec "$@";; esac
+done
 source "$HOME/.local/lib/game-display.sh"
 game_scale_reserve || exit 3
 trap game_scale_restore EXIT

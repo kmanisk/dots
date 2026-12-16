@@ -25,14 +25,34 @@ LOCK="${XDG_RUNTIME_DIR:-/run/user/$UID}/clipboard-picker.lock"
 exec 9>"$LOCK"
 flock -n 9 || exit 0
 
+# The picker itself is a Foot window. Paste only after it has closed and
+# the original client has regained focus. Never force focus.
+focused_client() {
+    swaymsg -t get_tree -r 2>/dev/null | jq -c 'first(.. | objects | select(.focused? == true and (.type == "con" or .type == "floating_con")) | {id, app: (.app_id // .window_properties.class // "")}) // empty' 2>/dev/null
+}
+original=$(focused_client) || original=''
+finish_picker() {
+    local rc="$1" current app
+    if [[ "$rc" != 42 ]]; then return "$rc"; fi
+    [[ -n "$original" ]] || return 0
+    # Allow the compositor to finish restoring focus after the child exits.
+    sleep 0.12
+    current=$(focused_client) || return 0
+    [[ "$current" == "$original" ]] || return 0
+    app=$(jq -r '.app' <<< "$original")
+    "$HOME/.local/bin/wtype-paste" "${app:-unknown}" 2>/dev/null || true
+}
 if [ -S "$SOCK" ]; then
     frc=0
     ferr=$(footclient -s "$SOCK" --app-id=clip-term \
         -o font="VictorMono Nerd Font:size=14.0:style=Bold" \
         -o pad=14x14 \
         -w 1900x1160 \
-        "$HOME/.local/bin/clipboard-picker" "$@" 2>&1 >/dev/null) || frc=$?
-    [ "$frc" -ne 0 ] || exit 0
+        "$HOME/.local/bin/clipboard-picker" --defer-paste "$@" 2>&1 >/dev/null 9>&-) || frc=$?
+    if [[ "$frc" == 0 || "$frc" == 42 ]]; then
+        finish_picker "$frc"
+        exit $?
+    fi
     # footclient exits with the picker's status when the window ran, and only
     # prints "failed to connect" when the socket is dead. Falling back on any
     # non-zero status reopened the picker after the user closed it.
@@ -43,8 +63,10 @@ if [ -S "$SOCK" ]; then
 fi
 
 # Fallback to standalone foot if footclient exited with error or socket unavailable
-exec foot -a clip-term \
+frc=0
+foot -a clip-term \
     -o font="VictorMono Nerd Font:size=14.0:style=Bold" \
     -o pad=14x14 \
     -w 1900x1160 \
-    "$HOME/.local/bin/clipboard-picker" "$@"
+    "$HOME/.local/bin/clipboard-picker" --defer-paste "$@" 9>&- || frc=$?
+finish_picker "$frc"

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Action
+Name=Play via Proton (eldenring-run)
+Icon=media-playback-start
+Profiles=default;
+TargetContext=true
+
+[X-Action-Profile default]
+Name=Default
+Exec={{ .chezmoi.homeDir }}/.local/bin/eldenring-run
+Basenames=eldenring.exe;
+MimeTypes=all/allfiles;
+SelectionCount==1
+ExecutionMode=Normal

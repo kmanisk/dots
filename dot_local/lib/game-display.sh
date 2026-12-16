@@ -3,6 +3,14 @@
 game_scale_reserve() {
     game_scale_fd= game_scale_output= game_scale_old= game_scale_changed=0
     game_scale_conf="${XDG_CONFIG_HOME:-$HOME/.config}/sway/config.d/99-ui-scale.conf"
+    # Steam may omit SWAYSOCK. Recover only the current user-manager Sway socket.
+    if [[ -z "${SWAYSOCK:-}" ]]; then
+        local socket
+        socket=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^SWAYSOCK=//p') || socket=
+        if [[ -n "$socket" && -S "$socket" ]] && swaymsg -s "$socket" -r -t get_outputs >/dev/null 2>&1; then
+            export SWAYSOCK="$socket"
+        fi
+    fi
     [[ -n "${SWAYSOCK:-}" ]] || return 0
     local dir="${XDG_RUNTIME_DIR:-/run/user/$UID}/game-display"
     mkdir -p -m 700 -- "$dir" || return 1

@@ -22,4 +22,4 @@ if command -v chatgpt >/dev/null 2>&1; then
 fi
 
 # Native client retired; retain the shortcut using the default browser.
-exec xdg-open https://chatgpt.com/
+exec env -u BROWSER xdg-open https://chatgpt.com/

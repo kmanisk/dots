@@ -30,6 +30,11 @@
     "stack": "static-js/js-dos",
     "check": ["git diff --check"]
   },
+  "veyl": {
+    "path": "{{ .chezmoi.homeDir }}/Projects/veyl",
+    "stack": "rust/mcp",
+    "check": ["git diff --check", "python3 -B tests/guarded_cargo.py check --release --all-targets"]
+  },
   "watchparty": {
     "path": "{{ .chezmoi.homeDir }}/Projects/watchparty",
     "stack": "typescript-monorepo",

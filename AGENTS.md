@@ -2,6 +2,10 @@
 
 This repository is the chezmoi source of truth for the Linux workstation. This file is intentionally small: do not duplicate changing machine state here.
 
+## Automatic non-Steam game install routing
+
+For a user request to extract, install, or set up a downloaded non-Steam game, including a screenshot or archive in Downloads, automatically select `non-steam-game-install` without asking for the skill name. ChatGPT web sessions using Veyl or BridgeDev must read the current `~/.agents/skills/non-steam-game-install/SKILL.md` (identical personal reference: `~/docs/personal/non-steam-game-install.md`) before execution. The Veyl catalog matched the canonical skill on 2026-12-13. If copies diverge, prefer the authorized canonical file and report the drift. Do not widen permissions or bypass operator review. Follow the requested extraction, setup, static verification and archive cleanup only, with no automatic game launch or unrelated research.
+
 ## Mandatory bootstrap
 
 Before changing or diagnosing this system:

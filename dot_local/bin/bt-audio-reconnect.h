@@ -4,17 +4,20 @@
 #define BT_AUDIO_RECONNECT_H
 #include <sys/file.h>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <ctype.h>
 #include <strings.h>
 
 #define AUDIO_MAX 64
 #define AUDIO_PATH 256
 #define AUDIO_USEC 1000000ULL
-#define AUDIO_RETRY_MAX_STAGE 5U
+#define AUDIO_RETRY_MAX_STAGE 7U
 
 typedef struct AudioDevice {
     char path[AUDIO_PATH], address[18], name[256], adapter[AUDIO_PATH];
     bool paired, trusted, blocked, connected, audio, powered, selected;
+    bool hid, resolved;
+    char device_name[256];
 } AudioDevice;
 
 typedef struct AudioRetry {
@@ -32,7 +35,8 @@ typedef struct AudioReconnect {
     size_t count;
     char directory[4096], selection[4096], lock[4096], pending[AUDIO_PATH];
     uint64_t wake;
-    bool peer_connected;
+    bool peer_connected, suspended, owner_absent;
+    const bool *keyboard_busy;
 } AudioReconnect;
 
 static bool audio_uuid(const char *s) {
@@ -67,6 +71,8 @@ static int audio_props(sd_bus_message *m, AudioDevice *d) {
         if((r=sd_bus_message_read(m,"s",&key))<0) return r;
         if(!strcmp(key,"Address")) r=audio_read_string(m,d->address,sizeof(d->address),"s");
         else if(!strcmp(key,"Alias")) r=audio_read_string(m,d->name,sizeof(d->name),"s");
+        else if(!strcmp(key,"Name")) r=audio_read_string(m,d->device_name,sizeof(d->device_name),"s");
+        else if(!strcmp(key,"ServicesResolved")) r=audio_read_bool(m,&d->resolved);
         else if(!strcmp(key,"Adapter")) r=audio_read_string(m,d->adapter,sizeof(d->adapter),"o");
         else if(!strcmp(key,"Paired")) r=audio_read_bool(m,&d->paired);
         else if(!strcmp(key,"Trusted")) r=audio_read_bool(m,&d->trusted);
@@ -87,7 +93,11 @@ static int audio_props(sd_bus_message *m, AudioDevice *d) {
             if((r=sd_bus_message_enter_container(m,'v',"as"))<=0) return r<0?r:-EBADMSG;
             if((r=sd_bus_message_enter_container(m,'a',"s"))<=0) return r<0?r:-EBADMSG;
             const char *u;
-            while((r=sd_bus_message_read(m,"s",&u))>0) d->audio |= audio_uuid(u);
+            while((r=sd_bus_message_read(m,"s",&u))>0) {
+                d->audio |= audio_uuid(u);
+                d->hid |= !strcasecmp(u,"00001812-0000-1000-8000-00805f9b34fb") ||
+                          !strcasecmp(u,"00001124-0000-1000-8000-00805f9b34fb");
+            }
             if(r<0 || (r=sd_bus_message_exit_container(m))<0) return r;
             r=sd_bus_message_exit_container(m);
         } else r=sd_bus_message_skip(m,"v");
@@ -138,7 +148,7 @@ static bool audio_outgoing_allowed(bool busy,bool peer_connected) {
 }
 
 static unsigned audio_retry_delay(unsigned stage,bool peer_connected) {
-    static const unsigned delays[]={2,4,8,15,30,60};
+    static const unsigned delays[]={2,4,8,15,30,60,120,300};
     if(peer_connected)return 60;
     return delays[stage>AUDIO_RETRY_MAX_STAGE?AUDIO_RETRY_MAX_STAGE:stage];
 }
@@ -228,6 +238,7 @@ static int audio_list(AudioReconnect *a, bool selected_only) {
 
 static int audio_tick(sd_event_source *,uint64_t,void *);
 static int audio_schedule(AudioReconnect *a,uint64_t delay) {
+    if(!a->event||a->suspended||a->owner_absent)return 0;
     uint64_t now;int r=sd_event_now(a->event,CLOCK_MONOTONIC,&now);
     if(r<0)return r;
     uint64_t due=now+delay;
@@ -264,7 +275,8 @@ static int audio_tick(sd_event_source *s,uint64_t usec,void *userdata) {
     (void)s;(void)usec;
     AudioReconnect *a=userdata;
     a->wake=0;
-    if(a->call)return 0;
+    if(a->suspended||a->owner_absent||a->call)return 0;
+    if(a->keyboard_busy&&*a->keyboard_busy){audio_schedule(a,5*AUDIO_USEC);return 0;}
     /* Do not race picker or shortcut state changes. */
     int lock=open(a->lock,O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
     if(lock<0||flock(lock,LOCK_EX|LOCK_NB)<0) {
@@ -334,11 +346,15 @@ static int audio_changed(sd_bus_message *m,void *userdata,sd_bus_error *error) {
         if(sd_bus_message_skip(m,"v")<0||sd_bus_message_exit_container(m)<0)return 0;
     }
     /* A transport may invalidate State instead of providing its new value. */
-    if(transport&&sd_bus_message_exit_container(m)>=0&&
+    if(sd_bus_message_exit_container(m)>=0&&
        sd_bus_message_enter_container(m,'a',"s")>0) {
         const char *key=NULL;
         while(sd_bus_message_read(m,"s",&key)>0)
-            if(!strcmp(key,"State")){audio_schedule(a,200000);break;}
+            if((transport&&!strcmp(key,"State"))||(adapter&&!strcmp(key,"Powered"))||
+               (device&&(!strcmp(key,"Connected")||!strcmp(key,"Blocked")||
+                 !strcmp(key,"Paired")||!strcmp(key,"Trusted")||!strcmp(key,"UUIDs")))){
+                audio_schedule(a,200000);break;
+            }
     }
     return 0;
 }
@@ -346,6 +362,26 @@ static int audio_changed(sd_bus_message *m,void *userdata,sd_bus_error *error) {
 static int audio_object_change(sd_bus_message *m,void *userdata,sd_bus_error *error) {
     (void)m;(void)error;
     audio_schedule(userdata,200000);return 0;
+}
+
+static int audio_owner_change(sd_bus_message *m,void *userdata,sd_bus_error *error) {
+    (void)error;
+    AudioReconnect *a=userdata;
+    const char *name=NULL,*old=NULL,*owner=NULL;
+    if(sd_bus_message_read(m,"sss",&name,&old,&owner)<0)return 0;
+    a->owner_absent=!owner||!*owner;
+    a->call=sd_bus_slot_unref(a->call);
+    a->timer=sd_event_source_unref(a->timer);
+    a->pending[0]=0;a->wake=0;a->count=0;a->peer_connected=false;
+    if(!a->owner_absent)audio_schedule(a,200000);
+    return 0;
+}
+
+static void audio_sleep(AudioReconnect *a,bool sleeping) {
+    a->suspended=sleeping;
+    a->timer=sd_event_source_unref(a->timer);
+    a->wake=0;
+    if(!sleeping){a->count=0;audio_schedule(a,200000);}
 }
 
 static int audio_file_change(sd_event_source *s,const struct inotify_event *ev,void *userdata) {
@@ -359,6 +395,7 @@ static void audio_stop(AudioReconnect *a) {
     a->call=sd_bus_slot_unref(a->call);a->props=sd_bus_slot_unref(a->props);
     a->added=sd_bus_slot_unref(a->added);a->removed=sd_bus_slot_unref(a->removed);
     a->owner=sd_bus_slot_unref(a->owner);
+    a->event=NULL;a->bus=NULL;a->wake=0;
 }
 
 static int audio_start(AudioReconnect *a,sd_event *event,sd_bus *bus) {
@@ -371,8 +408,9 @@ static int audio_start(AudioReconnect *a,sd_event *event,sd_bus *bus) {
     if(r<0)goto fail;
     r=sd_bus_add_match(bus,&a->removed,"type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesRemoved'",audio_object_change,a);
     if(r<0)goto fail;
-    r=sd_bus_add_match(bus,&a->owner,"type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",audio_object_change,a);
+    r=sd_bus_add_match(bus,&a->owner,"type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",audio_owner_change,a);
     if(r<0)goto fail;
+    if(mkdir(a->directory,0700)<0&&errno!=EEXIST){r=-errno;goto fail;}
     r=sd_event_add_inotify(event,&a->watch,a->directory,IN_CLOSE_WRITE|IN_MOVED_TO|IN_CREATE|IN_DELETE|IN_ATTRIB,audio_file_change,a);
     if(r<0)goto fail;
     r=audio_schedule(a,200000);

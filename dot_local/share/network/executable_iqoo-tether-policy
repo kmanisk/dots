@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C PATH=/usr/bin:/bin
+hotspot='iQOO Z7 5G'
+dns='1.1.1.1,8.8.8.8'
+phones() {
+    local dev type state p
+    while IFS=: read -r dev type state; do
+        [[ $type == ethernet && $state == connected ]] || continue
+        p=$(udevadm info -q property -p "/sys/class/net/$dev" 2>/dev/null) || continue
+        grep -qx 'ID_BUS=usb' <<<"$p" && grep -qx 'ID_VENDOR_ID=2d95' <<<"$p" && grep -qx 'ID_MODEL=I2207' <<<"$p" && printf '%s\n' "$dev"
+    done < <(nmcli -t -f DEVICE,TYPE,STATE device status)
+    return 0
+}
+repair() {
+    local dev=$1 uuid current active active6
+    uuid=$(nmcli -g GENERAL.CON-UUID device show "$dev") || return 1
+    [[ -n $uuid && $uuid != -- ]] || return 1
+    current=$(nmcli -g ipv4.dns,ipv4.ignore-auto-dns,ipv6.ignore-auto-dns,ipv6.dns connection show uuid "$uuid") || return 1
+    if [[ $current != "$dns"$'\nyes\nyes' ]]; then
+        nmcli --wait 5 connection modify uuid "$uuid" ipv4.dns "$dns" ipv4.ignore-auto-dns yes ipv6.ignore-auto-dns yes ipv6.dns "" || return 1
+    fi
+    active=$(nmcli -g IP4.DNS device show "$dev") || return 1
+    active6=$(nmcli -g IP6.DNS device show "$dev") || return 1
+    if [[ $active != "1.1.1.1 | 8.8.8.8" || -n $active6 ]]; then
+        nmcli --wait 5 device reapply "$dev" || return 1
+    fi
+}
+if [[ ${1:-} == --repair-dns ]]; then
+    found=0
+    while read -r dev; do
+        repair "$dev" || exit 1
+        found=1
+    done < <(phones)
+    ((found)) || { echo 'No connected iQOO USB tether.' >&2; exit 1; }
+    exit 0
+fi
+case "${2:-}" in up|down|dhcp4-change|dhcp6-change|connectivity-change|reapply) ;; *) exit 0;; esac
+[[ $EUID == 0 ]] || exit 1
+case "${1:-}" in lo|tailscale*|tun*|wg*|p2p-*|docker*|veth*|virbr*|br-*) exit 0;; esac
+state=/run/iqoo-tether-hotspot.uuid
+exec 9>/run/iqoo-tether-policy.lock
+flock -n 9 || exit 0
+healthy=0
+while read -r dev; do
+    repair "$dev" || continue
+    if curl -4 --interface "$dev" --noproxy '*' --connect-timeout 2 --max-time 3 -fsS -o /dev/null https://1.1.1.1; then
+        healthy=1
+        break
+    fi
+done < <(phones)
+if ((healthy)); then
+    uuid=$(nmcli -g connection.uuid connection show id "$hotspot" 2>/dev/null) || exit 0
+    [[ $(nmcli -g 802-11-wireless.ssid connection show uuid "$uuid") == "$hotspot" ]] || exit 0
+    if [[ $(nmcli -g connection.autoconnect connection show uuid "$uuid") == yes ]]; then
+        nmcli --wait 5 connection modify --temporary uuid "$uuid" connection.autoconnect no || exit 1
+        printf '%s\n' "$uuid" > "$state"
+    fi
+    if nmcli -t -f UUID connection show --active | grep -Fxq "$uuid"; then
+        nmcli --wait 0 connection down uuid "$uuid"
+    fi
+elif [[ -s $state ]]; then
+    read -r uuid < "$state"
+    nmcli --wait 5 connection modify --temporary uuid "$uuid" connection.autoconnect yes || exit 1
+    rm -f "$state"
+fi

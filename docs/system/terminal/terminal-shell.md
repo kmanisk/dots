@@ -186,6 +186,7 @@ The menu labels remain version-neutral: Open Windows, Show Windows FPS/UPS, Stop
 | `spk` | ASUS TUF DAX3 Dolby Speaker DSP voicing manager (`music`, `dynamic`, `balanced`, `custom`, `experimental`). |
 | `rofi-network` | Interactive Foto selector & CLI utility for Ethernet / Wi-Fi priority control (bound to `$mod+Mod1+5`/`$mod+Mod1+n`). |
 | `killgame` | Clean gaming session terminator (`Caps + R` / hotkey); terminates games without spawning idle menus. |
+| `nonsteam-install` | Autoloaded Fish function (`dot_config/fish/functions/nonsteam-install.fish` + completions) automating non-Steam game download (`aria2c` NTFS3-safe), bounded `7z` extraction, `.exe` discovery, Steam AppID + ProtonDB audit, `proton-add-game` registration, and archive cleanup without launching. |
 | `bt-autoconnect` | Event-driven D-Bus daemon auto-connecting target Bluetooth audio devices on power-on/wake. |
 
 ---

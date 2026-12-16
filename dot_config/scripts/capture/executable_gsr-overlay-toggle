@@ -123,7 +123,7 @@ def profile():
             "-a", "default_output", "-ac", opt["audio_codec"],
             "-cursor", "yes" if opt["record_cursor"] else "no",
             "-cr", opt["color_range"], "-pixfmt", opt["pixel_format"],
-            "-fm", mode, "-k", opt["codec"], "-encoder", "gpu",
+            "-fm", mode, "-k", opt["codec"], "-encoder", "gpu", "-fallback-cpu-encoding", "no",
             "-f", str(opt["fps"]), "-v", "no", "-o", str(output), "-ipc", str(SOCK)]
     if opt["video_quality"] == "custom":
         args += ["-bm", "cbr", "-q", str(opt["video_bitrate"])]
@@ -133,9 +133,32 @@ def profile():
         args += ["-s", f'{opt["video_width"]}x{opt["video_height"]}']
     return args, output
 
+def check_capture_vram(monitor):
+    # Avoid creating a CUDA context on an already exhausted display GPU.
+    # The guard is for NVIDIA monitor capture, not other GPU vendors.
+    for connector in Path("/sys/class/drm").glob("card*-*"):
+        card, _, name = connector.name.partition("-")
+        if name != monitor:
+            continue
+        device = Path("/sys/class/drm") / card / "device"
+        try:
+            if (device / "vendor").read_text().strip() != "0x10de":
+                continue
+            gpu = device.resolve().name
+            result = run("/usr/bin/nvidia-smi", "-i", gpu, "--query-gpu=memory.free",
+                         "--format=csv,noheader,nounits", timeout=3)
+            free = int(result.stdout.strip()) if result.returncode == 0 else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return
+        if free is not None and free < 512:
+            raise RuntimeError(f"Only {free} MiB VRAM free; recorder needs GPU headroom (512 MiB safety margin). Lower game texture settings or stop another GPU workload.")
+        return
+
+
 def start():
     args, output = profile()
     close_idle_ui()
+    check_capture_vram(args[args.index("-w") + 1])
     if pids("gpu-screen-reco"):
         raise RuntimeError("Another recorder process is active")
     if SOCK.exists():

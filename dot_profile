@@ -1,4 +1,4 @@
-export BROWSER=cachy-browser
+export BROWSER=brave-origin
 export EDITOR=nvim
 export VISUAL=nvim
 export MAIL=thunderbird

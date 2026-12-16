@@ -249,6 +249,18 @@ fi
 if [[ ! -e "$exe_dir/dxvk.conf" && -z "${DXVK_CONFIG_FILE:-}" ]];then
     [[ -f "$HOME/.config/nonsteam-run/dxvk.conf" ]] && export DXVK_CONFIG_FILE="$HOME/.config/nonsteam-run/dxvk.conf"
 fi
+# Auto-enable native,builtin overrides for local proxy/loader DLLs that shadow Wine builtins.
+for p in "$exe_dir"/*.dll "$exe_dir"/*.DLL; do
+    [[ -f "$p" ]] || continue
+    b=$(basename "$p"); b_lc=${b,,}; stem=${b_lc%.dll}
+    case "$b_lc" in
+      winmm.dll|version.dll|winhttp.dll|dinput8.dll|dsound.dll|msacm32.dll)
+          if [[ ";${WINEDLLOVERRIDES:-};" != *";$stem="* && ";${WINEDLLOVERRIDES:-};" != *";$b_lc="* ]]; then
+              export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}${stem}=n,b"
+          fi
+          ;;
+    esac
+done
 
 source "$HOME/.local/lib/game-power.sh"
 vrr_output=''; vrr_changed=0

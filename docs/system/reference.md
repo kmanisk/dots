@@ -18,7 +18,7 @@ For current machine state, use [SYSTEM_CONTEXT.md](SYSTEM_CONTEXT.md) and live d
 | Caps+Enter | Save screenshot |
 | Super+Shift+w | Next wallpaper |
 
-Google Drive: `~/Cloud/GoogleDrive`, on-demand systemd automount, 120-second idle timeout. Commands: `gdrive status`, `gdrive up`, `gdrive down`. See [docs/system/storage/rclone.md](storage/rclone.md).
+Google Drive: `/mnt/cloud/GoogleDrive`, on-demand systemd automount, 120-second idle timeout. Commands: `gdrive status`, `gdrive up`, `gdrive down`. See [docs/system/storage/rclone.md](storage/rclone.md).
 
 ```sh
 agent-context system

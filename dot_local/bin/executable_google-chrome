@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Portable Google Chrome Stable, isolated from Brave and system packages.
+set -euo pipefail
+base=/mnt/Games/Other/Browsers/Chrome
+mountpoint -q /mnt/Games || { echo 'Chrome: mount /mnt/Games first.' >&2; exit 1; }
+[[ -x "$base/app/current/chrome" ]] || { echo 'Chrome installation missing.' >&2; exit 1; }
+[[ -d "$base/profile" && -d "$base/cache" ]] || { echo 'Chrome profile/cache missing.' >&2; exit 1; }
+export CHROME_VERSION_EXTRA=stable CHROME_DESKTOP=google-chrome-games.desktop
+export CHROME_WRAPPER="$HOME/.local/bin/google-chrome"
+umask 077
+# Use the verified unprivileged namespace sandbox instead of a setuid helper.
+flags=(--disable-setuid-sandbox --user-data-dir="$base/profile" --disk-cache-dir="$base/cache" --disable-background-mode --no-default-browser-check)
+if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then flags+=(--ozone-platform=wayland); fi
+exec "$base/app/current/chrome" "${flags[@]}" "$@"

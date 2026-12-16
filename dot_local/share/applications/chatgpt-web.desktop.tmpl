@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ChatGPT
+GenericName=Web App
+Comment=Open ChatGPT in the default web browser
+Exec=env -u BROWSER xdg-open https://chatgpt.com/
+Icon={{ .chezmoi.homeDir }}/.local/share/icons/chatgpt-web.png
+Terminal=false
+Categories=Network;WebBrowser;
+StartupNotify=false

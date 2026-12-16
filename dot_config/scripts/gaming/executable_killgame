@@ -6,6 +6,7 @@ surviving tasks and signal the TGID through a pidfd, never an individual TID.
 """
 import argparse
 import fcntl
+import json
 import os
 from pathlib import Path
 import signal
@@ -158,7 +159,7 @@ def active(item):
     return stat is not None and stat[3] == item[1] and (stat[0] != 'Z' or stat[2] > 1)
 
 
-def terminate(item):
+def terminate(item, sig=signal.SIGKILL):
     pid, start, *_ = item
     try:
         fd = os.pidfd_open(pid)
@@ -169,7 +170,7 @@ def terminate(item):
         stat = proc_stat(PROC / str(pid))
         if stat is None or stat[3] != start or not owned(PROC / str(pid)):
             return
-        signal.pidfd_send_signal(fd, signal.SIGKILL)
+        signal.pidfd_send_signal(fd, sig)
     except ProcessLookupError:
         pass
     finally:
@@ -185,10 +186,290 @@ def notify(title, body):
         pass
 
 
+
+def command(argv, timeout=3):
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=True)
+
+
+def sway_tree():
+    env = os.environ
+    if not env.get('SWAYSOCK'):
+        for line in command(['systemctl', '--user', 'show-environment']).stdout.splitlines():
+            if line.startswith('SWAYSOCK='):
+                env['SWAYSOCK'] = line.split('=', 1)[1]
+                break
+    return json.loads(command(['swaymsg', '-r', '-t', 'get_tree']).stdout)
+
+
+def window_rows(node, workspace=None):
+    if node.get('type') == 'workspace':
+        workspace = node.get('num')
+    if isinstance(node.get('pid'), int) and node['pid'] > 1 and isinstance(node.get('id'), int):
+        yield workspace, node['id'], node['pid']
+    for child in node.get('nodes', []) + node.get('floating_nodes', []):
+        yield from window_rows(child, workspace)
+
+
+def cgroup(pid):
+    return next((s[3:] for s in text(PROC / str(pid) / 'cgroup').splitlines()
+                 if s.startswith('0::')), '')
+
+
+def scope_for(group):
+    prefix = f'/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/'
+    if not group.startswith(prefix):
+        return None
+    unit = group[len(prefix):].split('/', 1)[0]
+    if not unit.endswith('.scope') or unit.startswith(('session-', 'init.')):
+        return None
+    return prefix + unit, unit
+
+
+def scope_identity(group, unit):
+    try:
+        result = command(['systemctl', '--user', 'show', unit, '-p', 'ControlGroup',
+                          '-p', 'Transient', '-p', 'InvocationID', '-p', 'ActiveState'])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    props = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+    if (props.get('ControlGroup') == group and props.get('Transient') == 'yes'
+            and props.get('ActiveState') in {'active', 'activating', 'deactivating'}
+            and props.get('InvocationID', '').strip('0')):
+        return props['InvocationID']
+    return None
+
+
+def in_group(group, root):
+    return group == root or group.startswith(root + '/')
+
+
+def identity(pid, reason):
+    p = PROC / str(pid)
+    s = proc_stat(p)
+    if s is None or not owned(p) or (s[0] == 'Z' and s[2] <= 1):
+        return None
+    return (pid, s[3], text(p / 'comm').strip(), reason, s[0], s[2])
+
+
+def parent_chain(pids):
+    result = set(pids)
+    for pid in tuple(result):
+        while pid > 1:
+            s = proc_stat(PROC / str(pid))
+            if s is None or s[1] in result or s[1] <= 1:
+                break
+            pid = s[1]
+            result.add(pid)
+    return result
+
+
+def descendants(pid, protected):
+    # Read only task children of selected window owners, not every /proc entry.
+    pending = [pid]
+    seen = set()
+    result = []
+    while pending:
+        pid = pending.pop()
+        if pid in seen or pid in protected:
+            continue
+        seen.add(pid)
+        item = identity(pid, 'workspace window/descendant')
+        if item is None:
+            continue
+        result.append(item)
+        try:
+            for task in (PROC / str(pid) / 'task').iterdir():
+                pending.extend(int(x) for x in text(task / 'children').split() if x.isdecimal())
+        except OSError:
+            pass
+    return result
+
+
+def game_prefix(pid):
+    """Read an exact known gaming prefix, including surviving Wine tasks."""
+    path = PROC / str(pid)
+    if not owned(path):
+        return None
+    before = proc_stat(path)
+    if before is None:
+        return None
+    candidates = [path]
+    if before[0] == 'Z' and before[2] > 1:
+        try:
+            candidates += list((path / 'task').iterdir())
+        except OSError:
+            pass
+    for task in candidates:
+        env = dict(v.split('=', 1) for v in nul(task / 'environ') if '=' in v)
+        compat, wine = env.get('STEAM_COMPAT_DATA_PATH', ''), env.get('WINEPREFIX', '')
+        if compat and not under(compat, PREFIX_ROOTS):
+            continue
+        if wine and not under(wine, PREFIX_ROOTS):
+            continue
+        expected = os.path.realpath(os.path.join(compat, 'pfx')) if compat else None
+        actual = os.path.realpath(wine) if wine else expected
+        if not actual or (expected and expected != actual):
+            continue
+        if not under(actual, tuple(Path(os.path.realpath(r)) for r in PREFIX_ROOTS)):
+            continue
+        after = proc_stat(path)
+        if after and after[3] == before[3]:
+            return actual
+    return None
+
+
+def workspace_prefix_members(selected, protected):
+    """Include detached workers only for an unshared selected game's prefix."""
+    prefixes = {game_prefix(pid) for _, pid in selected if pid not in protected}
+    prefixes.discard(None)
+    if not prefixes:
+        return []
+    prefixes -= {game_prefix(pid) for pid in protected}
+    if not prefixes:
+        return []
+    return [(pid, start, name, 'workspace game prefix', state, threads)
+            for pid, start, name, reason, state, threads in discover()
+            if pid not in protected and reason != 'Steam client'
+            and game_prefix(pid) in prefixes]
+
+
+def workspace_plan(rows, workspace):
+    selected = [(cid, pid) for ws, cid, pid in rows if ws == workspace]
+    protected = parent_chain({pid for ws, _, pid in rows if ws != workspace}) | ancestors()
+    groups = {}
+    targets = {}
+    outside_groups = {cgroup(pid) for pid in protected}
+    for cid, pid in selected:
+        if pid in protected or identity(pid, 'workspace window') is None:
+            continue
+        scope = scope_for(cgroup(pid))
+        if scope:
+            root, unit = scope
+            if not any(in_group(g, root) for g in outside_groups if g):
+                if root in groups:
+                    continue
+                invocation = scope_identity(root, unit)
+                if invocation:
+                    groups[root] = (unit, invocation)
+                    continue
+        for item in descendants(pid, protected):
+            targets[item[0]] = item
+    # Wine can reparent its server and workers to PID 1, outside the window
+    # owner's descendant tree. Exact prefix ownership is the additional link.
+    for item in workspace_prefix_members(selected, protected):
+        targets.setdefault(item[0], item)
+    # A window owner in a verified dedicated scope need not be signalled separately.
+    targets = {pid: item for pid, item in targets.items()
+               if not any(in_group(cgroup(pid), root) for root in groups)}
+    return selected, groups, targets
+
+
+def workspace_stop(workspace, dry_run):
+    try:
+        rows = list(window_rows(sway_tree()))
+        selected, groups, targets = workspace_plan(rows, workspace)
+        for cid, pid in selected:
+            print(f'Workspace {workspace}: container {cid}, PID {pid}')
+        for root, (unit, _) in groups.items():
+            print(f'  dedicated transient scope: {unit}')
+        for item in targets.values():
+            print(f'  PID {item[0]}: {item[2]} ({item[3]})')
+        if dry_run:
+            print(f'{len(selected)} window(s), {len(groups)} scope(s), {len(targets)} process(es); no signals sent.')
+            return 0
+        if not selected:
+            notify('Nothing to Kill', f'Workspace {workspace} has no game windows')
+            return 0
+        # Close only the selected window IDs. Shared multi-workspace owners are
+        # never signalled; their individual selected windows can still close.
+        now = set(window_rows(sway_tree()))
+        for cid, pid in selected:
+            if (workspace, cid, pid) in now:
+                try:
+                    reply = json.loads(command(['swaymsg', '-r', f'[con_id={cid}] kill']).stdout)
+                    if not all(x.get('success') for x in reply):
+                        print(f'Window close rejected for {cid}; checking verified process targets')
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    print(f'Window close failed for {cid}: {exc}; checking verified process targets')
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if not any(scope_identity(root, unit) == invocation
+                       for root, (unit, invocation) in groups.items()) and not any(active(t) for t in targets.values()):
+                break
+            time.sleep(.15)
+        # Recheck workspace ownership before escalation. No global Wine/Steam scan.
+        current = list(window_rows(sway_tree()))
+        protected = parent_chain({pid for ws, _, pid in current if ws != workspace}) | ancestors()
+        errors = []
+        for root, (unit, invocation) in groups.items():
+            if scope_identity(root, unit) != invocation:
+                continue
+            if any(in_group(cgroup(pid), root) for pid in protected):
+                errors.append(f'{unit}: now shared with another workspace')
+                continue
+            try:
+                command(['systemctl', '--user', 'stop', unit], timeout=15)
+            except (OSError, subprocess.SubprocessError) as exc:
+                errors.append(f'{unit}: {exc}')
+        protected_prefixes = {game_prefix(pid) for pid in protected} - {None}
+        remaining = [t for pid, t in targets.items() if active(t) and pid not in protected
+                     and not (t[3] == 'workspace game prefix' and game_prefix(pid) in protected_prefixes)]
+        for t in remaining:
+            terminate(t, signal.SIGTERM)
+        if remaining:
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline and any(active(t) for t in remaining):
+                time.sleep(.1)
+            current = list(window_rows(sway_tree()))
+            protected = parent_chain({pid for ws, _, pid in current if ws != workspace}) | ancestors()
+            protected_prefixes = {game_prefix(pid) for pid in protected} - {None}
+            for t in remaining:
+                if active(t) and t[0] not in protected and not (
+                        t[3] == 'workspace game prefix' and game_prefix(t[0]) in protected_prefixes):
+                    terminate(t)
+        if any(active(t) for t in remaining):
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline and any(active(t) for t in remaining):
+                time.sleep(.1)
+        errors += [unit for root, (unit, inv) in groups.items() if scope_identity(root, unit) == inv]
+        errors += [str(t[0]) for t in targets.values() if active(t)]
+        final = list(window_rows(sway_tree()))
+        errors += [f'window {cid}' for ws, cid, pid in final if ws == workspace and (cid, pid) in selected]
+        if errors:
+            print('Workspace teardown incomplete: ' + ', '.join(errors))
+            notify('Game termination incomplete', ', '.join(errors))
+            return 1
+        print(f'Workspace {workspace} game windows closed.')
+        notify('Game closed', f'Workspace {workspace} game session stopped')
+        return 0
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f'Workspace teardown failed: {exc}')
+        return 1
+
+
+def confirm_termination():
+    """Fail closed unless the user explicitly selects the destructive action."""
+    choice = 'Terminate gaming processes'
+    try:
+        result = subprocess.run(
+            [str(HOME / '.local/bin/foto-menu'), '--dmenu', '--only-match',
+             '--no-sort', '--select-index', '0', '--prompt', 'Confirm game termination: ', '--width', '55'],
+            input=f'Cancel\n{choice}\n', text=True, capture_output=True,
+            timeout=20, check=False,
+        )
+        return result.returncode == 0 and result.stdout.rstrip('\n') == choice
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dry-run', action='store_true', help='list verified targets without sending signals')
+    parser.add_argument('--workspace', type=int, help='target only windows and owned game groups on a Sway workspace')
+    parser.add_argument('--confirm', action='store_true', help='require explicit confirmation before global game termination')
     args = parser.parse_args()
+    if args.confirm and args.workspace is not None:
+        parser.error('--confirm is only for global termination')
     runtime = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{UID}')
     if not runtime.is_dir() or runtime.stat().st_uid != UID:
         parser.error('no owned runtime directory')
@@ -198,6 +479,8 @@ def main():
         except BlockingIOError:
             print('Game termination already in progress.')
             return 0
+        if args.workspace is not None:
+            return workspace_stop(args.workspace, args.dry_run)
         targets = discover()
         for pid, _, name, reason, state, threads in targets:
             print(f'{pid}: {name} [{state}, {threads} threads] — {reason}')
@@ -207,6 +490,9 @@ def main():
         if not targets:
             print('No verified gaming processes found.')
             notify('Nothing to Kill', 'No verified gaming processes found')
+            return 0
+        if args.confirm and not confirm_termination():
+            print('Game termination cancelled; no signals sent.')
             return 0
         if any(t[3] == 'Steam client' for t in targets):
             try:

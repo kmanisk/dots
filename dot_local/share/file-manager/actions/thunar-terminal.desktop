@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Action
+Name=Open Terminal Here
+Icon=utilities-terminal
+Profiles=default;
+TargetContext=true
+
+[X-Action-Profile default]
+Name=Default
+Exec=foot --working-directory=%f
+Basenames=*;
+MimeTypes=inode/directory;
+SelectionCount==1
+ExecutionMode=Normal

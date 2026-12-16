@@ -1,7 +1,7 @@
 #!/bin/sh
 # Explicit access to the isolated systemd cloud automount.
 set -eu
-M="$HOME/Cloud/GoogleDrive"
+M="/mnt/cloud/GoogleDrive"
 unit=$(systemd-escape --path --suffix=mount "$M")
 auto=$(systemd-escape --path --suffix=automount "$M")
 case "${1:-status}" in

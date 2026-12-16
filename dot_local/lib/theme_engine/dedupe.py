@@ -1,4 +1,4 @@
-"""Conservative exact/near duplicate detection for the generated theme catalog."""
+"""Canonical theme family/polarity selection for the generated catalog."""
 from __future__ import annotations
 
 import json
@@ -47,6 +47,18 @@ def _compact_alias(name):
         "onedark": "one-dark",
         "onedarkpro": "one-dark",
         "onenord": "nord",
+        "onenordlight": "nord",
+        "flexlight": "flexoki",
+        "flexokilight": "flexoki",
+        "flexokidark": "flexoki",
+        "catppuccinfrappe": "catppuccin",
+        "catppuccinmacchiato": "catppuccin",
+        "catppuccinlatte": "catppuccin",
+        "ayumirage": "ayu",
+        "githubdarkdimmed": "github",
+        "kanagawadragon": "kanagawa",
+        "gruvboxmaterial": "gruvbox",
+        "solarizedosaka": "solarized",
     }
     return aliases.get(compact)
 
@@ -61,7 +73,8 @@ def family_key(name):
     modifiers = {"theme", "dark", "light", "pro", "moon", "oled", "mocha"}
     while tokens and tokens[-1] in modifiers:
         tokens.pop()
-    return "-".join(tokens)
+    normalized = "-".join(tokens)
+    return _compact_alias(normalized) or normalized
 
 
 def _provider(theme):
@@ -126,24 +139,16 @@ def find_duplicate_groups(themes):
             for other in group[1:]:
                 union(group[0], other, "exact-palette", 0.0)
 
-    # Near duplicates must share a normalized family and actually be close in
-    # the full 16-color palette. This collapses provider copies and cosmetic
-    # suffixes such as -pro/-moon/-oled, while retaining genuinely different
-    # variants even when their names share a family (e.g. a radically different
-    # light palette).
+    # One canonical entry per recognized family and polarity. The color
+    # distance is diagnostic, not a threshold. Never merge light and dark.
     families = defaultdict(list)
     for name in names:
-        if color_only(themes[name]):
-            continue
         families[(themes[name].get("type", "dark"), family_key(name))].append(name)
     for (_, family), group in families.items():
         if not family or len(group) < 2:
             continue
-        for i, a in enumerate(group):
-            for b in group[i + 1 :]:
-                distance = palette_distance(themes[a], themes[b])
-                if distance <= 70.0:
-                    union(a, b, "same-family-near-palette", distance)
+        for other in group[1:]:
+            union(group[0], other, "same-family-polarity", palette_distance(themes[group[0]], themes[other]))
 
     groups = defaultdict(list)
     for name in names:
@@ -151,11 +156,11 @@ def find_duplicate_groups(themes):
     return [sorted(g) for g in groups.values() if len(g) > 1], reasons
 
 
-def choose_survivors(themes):
+def choose_survivors(themes, active=None):
     groups, reasons = find_duplicate_groups(themes)
     duplicates = {}
     for group in groups:
-        survivor = min(group, key=lambda n: _survivor_score(n, themes[n]))
+        survivor = active if active in group else min(group, key=lambda n: _survivor_score(n, themes[n]))
         for name in group:
             if name == survivor:
                 continue
@@ -182,7 +187,12 @@ def apply_dedupe(cache_dir, previews_dir, nvim_dir, manifest_path):
         except Exception:
             continue
 
-    duplicates = choose_survivors(themes)
+    try:
+        with open(os.path.expanduser("~/.local/state/theme/name"), encoding="utf-8") as f:
+            active = f.read().strip()
+    except OSError:
+        active = None
+    duplicates = choose_survivors(themes, active)
     removed_preview = 0
     removed_nvim = 0
     for name in sorted(duplicates):
@@ -210,7 +220,7 @@ def apply_dedupe(cache_dir, previews_dir, nvim_dir, manifest_path):
     payload = {
         "policy": {
             "exact": "same full Base16 palette and theme type; color-only imports also require identical authored terminal colors",
-            "near": "legacy themes only: same normalized family and polarity, mean Base16 RGB distance <= 70",
+            "family": "one canonical entry per normalized family and polarity; preserve active theme; distance is diagnostic only",
         },
         "raw_theme_count": len(themes),
         "unique_theme_count": len(themes) - len(duplicates),

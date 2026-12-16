@@ -411,8 +411,7 @@ def cached_theme_wallpaper(name, theme_data=None, source=None):
     images = _upstream_wallpaper_images(source[0], source[1]) if source else []
     from pathlib import Path
     own = [Path(p) for p in images]
-    shared = wallpaper_match.images(theme_data) if theme_data is not None else []
-    choices = own + [p for p in shared if p not in own]
+    choices = own
     remembered = wallpaper_match.remembered(choices, selected)
     return str(remembered or choices[0]) if choices else None
 

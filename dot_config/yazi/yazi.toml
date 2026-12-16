@@ -30,6 +30,9 @@ ueberzug_scale  = 1
 ueberzug_offset = [ 0, 0, 0, 0 ]
 
 [opener]
+apk = [
+	{ run = "waydroid-apk-install %s", desc = "Install in Waydroid", for = "linux", orphan = true },
+]
 edit = [
 	{ run = 'nvim %s',          desc = "Neovim",       for = "unix", block = true },
 	{ run = '${EDITOR:-nvim} %s', desc = "$EDITOR",    for = "unix", block = true },
@@ -73,6 +76,9 @@ trash = [
 rules = [
 	# Folder
 	{ mime = "folder/*", use = [ "edit", "open", "reveal" ] },
+	# Android APKs must install rather than use the generic ZIP opener.
+	{ mime = "application/vnd.android.package-archive", use = [ "apk", "reveal" ] },
+	{ url = "*.{apk,APK}", use = [ "apk", "reveal" ] },
 	# Text
 	{ mime = "text/*", use = [ "edit", "reveal" ] },
 	# Image

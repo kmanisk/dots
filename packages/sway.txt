@@ -60,3 +60,4 @@ ttf-opensans
 cantarell-fonts
 tesseract
 tesseract-data-eng
+python-pillow

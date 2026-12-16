@@ -1,0 +1,4 @@
+#!/bin/sh
+# Keep PCManFM readable at fractional compositor scaling without changing GTK globally.
+export GDK_DPI_SCALE=1.0
+exec /usr/bin/pcmanfm "$@"

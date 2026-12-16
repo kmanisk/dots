@@ -1,38 +1,36 @@
 # Central Theme Wallpaper Library
 
-This document owns wallpaper source selection. Current policy (2026-11-28): preserve theme-owned artwork, then share individual local images only when their measured colors are compatible. Palette compilation remains separate. No resident downloader or matcher.
+This document owns wallpaper source selection. Current policy (2026-12-09): original theme-owned artwork only, otherwise a solid palette background. Palette compilation remains separate. No shared downloader or matcher.
 
-## Goals
+## Current policy (2026-12-09)
 
-- Original repository artwork stays authoritative for its owner; Venice's six engravings are exclusive.
-- Shared choices are based on actual image color profiles, not theme names, donor families or light/dark alone.
-- Keep palettes exact, reject hue clashes, reuse existing local image bytes, and preserve explicit solid-only themes.
-- Keep switching and cycling free of runtime image profiling and background services.
-- Preserve source provenance; do not commit image binaries.
+Only the selected theme's own repository artwork is eligible. A theme without its own source uses its palette background as a Sway solid color; explicit solid-only palettes still opt out. Repository hydration remains lazy, scoped to the exact repository/ref and conventional background path. Theme wallpaper cycling and selection are local when originals are cached. No cross-theme sharing, alias/identity/semantic donor fallback, pooled artwork, color profiling, shared downloads, or background workers for sharing. Existing explicitly authored per-theme wallpaper paths remain supported. The previous color-matched library below is historical, not an active feature.
 
-## Central layout
+The active storage root is ~/.local/share/theme/wallpapers/upstream/<theme>/, with per-theme repository manifests. Selection state is ~/.local/state/theme/wallpaper/<theme> and the active image pointer is ~/.config/current_wallpaper. Theme-owned originals are displayed at original resolution. theme-wallpaper-match, theme-art-match, and theme-wallpaper-library now report retirement and do not generate/download a pool. theme-sync no longer launches the matcher. The managed preferences file records own-only policy; the alias map is empty.
 
-```text
-~/.local/share/theme/wallpapers/
-├── manifest.json       # theme mapping + source/provenance metadata; chezmoi-managed
-├── assets/             # curated shared WebP assets for explicit matched-library use
-├── upstream/           # repository-authoritative per-theme images (Omarchy/GitHub)
-└── artistic/           # personal curated JPG/WebP supplements, never committed to Git
-```
+### Wallpaper cycling (2026-12-09)
 
-The former `~/.cache/theme/wallpapers/` tree was migrated into `upstream/` and is no longer
-the active storage location. `~/.local/state/theme/wallpaper/<theme>` still stores the
-selected root-relative image path (older unique basenames remain readable) and `~/.config/current_wallpaper` remains the session-persistence pointer.
+Super+Shift+W is the sole cycle shortcut. Super+Ctrl+W and Super+Ctrl+Shift+W have been removed from source and live Sway mode.
 
-## Runtime source precedence
+**2026-12-09 wallpaper cycling transaction (deployed):** Fixed rapid-keypress race: next/prev/random now resolve active theme, cached images, current pointer and target under the existing theme mutation lock. The displayed pointer takes precedence over stale remembered selection. Stable repository-order dedup collapses identical paths/bytes (hashes only same-size files). Zero or one unique cached image is a silent no-op, with no download, notification, apply or swaybg restart. Cycling never hydrates synchronously; explicit fetch/refresh and theme-set hydration remain available. Re-selecting the displayed path is also a no-op. Live ristretto-light next/prev and four concurrent next requests passed, final wallpaper restored; same-image set preserved swaybg PID. Seven isolated cycle tests and seven retirement regression tests passed; no new dependency, daemon or keybinding changes. Backup: ~/.local/state/theme/wallpaper-cycle-vepts70b.
 
-**Explicit opt-out takes precedence:** For a curated color-only theme with `assets.background_mode="solid"`, `theme_engine.wallpaper_policy` returns `kind=none` before any own/alias/identity/semantic image matching. `theme-set` applies the theme's own `BASE00` as a Sway solid background instead of downloading or showing wallpaper imagery. Existing themes without this marker continue to use the precedence rules below; see [`curated-solid-palettes.md`](curated-solid-palettes.md).
+The cycle commands are intentionally local-only even for a cold or partially populated cache. Use theme-wallpaper fetch to populate it explicitly. Exact duplicates are eliminated from cycle choices, not deleted from disk; perceptually similar but differently encoded images are not compared. Tests: python3 scripts/test-theme-wallpaper-cycle.py. No physical keyboard input was simulated.
 
-1. Repository-backed themes retain all of their scoped original images, first in the list. Missing own repository bytes can still hydrate via the existing deduplicated one-shot worker.
-2. All eligible themes receive up to ten compatible individual shared images from the offline index, after own originals. A remembered eligible image is preferred; otherwise the first own image, then the first local match, then the solid background. No whole-collection borrowing, exact/alias/semantic donors, or historical Wallhaven theme mappings are used by the current policy.
-3. Only existing provenance-backed local assets from artistic/, assets/, and verified upstream manifests are considered for sharing. Venice's original paths and exact duplicate content hashes are excluded. Repository images remain local and are not copied.
-4. Explicit solid-only palettes bypass both paths. Changed palettes or missing/changed image files invalidate their indexed matches until rebuilding. A late hydration result is re-resolved under the theme lock.
-5. An unindexed new theme can still use its own artwork. Supported import, fetch and sync operations automatically refresh the index after changes; see Automatic maintenance. Explicit fetch/refresh is for a theme's own repository; it is not a shared-library download command.
+### Theme deletion and cleanup
+
+**2026-12-09 own-only wallpaper policy and retirement (deployed):** All 300 palette IDs unchanged. Removed cross-theme color matching, donor/alias fallback and shared library hydration/rebuild paths; original theme-owned repository images or solid palette background only. Retired 17 exact-ID upstream directories (77 images, 80,502,896 bytes), 80 shared-pool images (49,244,547 bytes), shared manifests/indexes, 21 retired and 37 cross-theme selection records into recoverable private storage. Future picker deletion moves exact owned wallpaper directory and selection into its recovery receipt under fetch/mutation locks, restoring on failure. Active milkmatcha-light palette retained; Sway IPC and swaybg verified displaying its own repository image. All 300 live palette lists validated: 212 own sources, 88 solid fallback, 101 locally hydrated owners, zero shared options. Seven isolated regression tests passed. One unmatched catppuccin-dark cache directory and inert historical render derivatives preserved because ownership cannot safely be attributed. No new service or publication. See docs/theme/wallpaper-library.md.
+
+The live cleanup included older documented retirements as well as the recent light/dark batches; names had to be absent from the live palette index and present in the existing retirement policy. Every moved upstream directory had a matching owner manifest. The exact directory and saved selection are moved, not permanently erased. Unknown ownership is left alone. The old artwork and Wallhaven assets, their managed provenance manifests, and color-match/profile indexes are retired from live/chezmoi storage. Original wallpaper images of all retained owners remain in place. Stale saved paths referring to other themes or the former pool are cleared.
+
+Future deletion uses theme_engine.theme_delete.wallpaper_retirement_paths and move_wallpaper_path: exact IDs only; no symlink traversal, wrong manifest ownership, displayed image or explicit references from other installed themes. A busy per-owner fetch lock triggers rollback. The existing theme mutation lock protects deletion and fallback. The deletion receipt now has a wallpapers path-to-backup map in addition to palette files. Restore these moved paths and palette backups to their recorded originals, then recompile with theme-sync --force if a retirement must be reversed.
+
+Batch recovery receipt: ~/.local/state/theme/owned-wallpaper-only-u4kugz6o/receipt.json. Contains original source/live file backups, moved asset paths and validation. The 157 original image files total approximately 123.7 MiB; they no longer occupy the active library but still consume disk space in the private recovery directory. No permanent deletion or claimed free-space recovery. The old inert derivative cache remains outside the active library; it was not used or altered.
+
+Validation: source/live parity, syntax, all 300 cached wallpaper lists and owner resolution, no remaining shared pool or index after forced theme-sync, active Sway image, seven isolated tests (python3 scripts/test-theme-wallpaper-retirement.py) covering own-only resolution, exact deletion, rollback on busy fetch, displayed image guard, explicit reference guard, wrong owner and symlink guard. Existing blossom_light contrast warning remains unrelated. No physical hotkey input was simulated, no live retained theme was deleted during testing, and no network fetch was performed.
+
+## Historical sharing policies (superseded 2026-12-09)
+
+Everything below describing color-matched art, donor pools, historical Wallhaven mappings or automatic matcher maintenance is retained only as historical provenance. Do not re-enable or execute those old sharing workflows.
 
 ## Unified color-matched stack (2026-11-28)
 
@@ -264,3 +262,5 @@ Venice From Above is an exclusive wallpaper owner (2026-11-28): its six original
 User approved extending Venice-style exclusivity to distinctive authored themes. Central ownership policy in wallpaper_policy.py protects Batman, Batou, Bauhaus, Berserk 1997, Black Mesa, Blade Rainner, Cathedral of Static, Circuit Horizon, EVA-01, Greek Noir, Luna XP, Matrix, Omatrix, Terminator, The Impossible Hotel, The Matrix, Unit EVA-001, Van Gogh, Vault, Venice From Above, Windows Dark Mode, Winslow and Xenobotany Lab No. 7. Twenty-one are currently compiled; Terminator and The Impossible Hotel are reserved if restored. Related installed Matrix/EVA variants are intentionally included. Protected owners use only their own scoped repository images; aliases of protected repositories do not borrow or donate. Shared matcher excludes both protected recipients and protected original asset hashes, including exact copies elsewhere in its eligible inventory. Index policy token invalidates stale indexes without invalidating reusable image profiles. Existing automatic maintenance remains the only rebuild workflow; no new background process, service, timer or watcher.
 
 Validated isolated and deployed indexes against all 331 compiled themes: 21 exclusive, 12 solid-only, 298 with shared matches; 119 distinct protected hashes excluded, 2,882 shared assignments, 572 profiles, three unreadable/invalid candidates skipped. Batman 14 originals/0 shared, Van Gogh 8/0, Venice 6/0, Everforest Light 10 shared. Runtime rejects pre-policy indexes; repository alias and source/live parity tests passed. Live index rebuild 0.66s; subsequent ensure skipped unchanged work. Batman preflight passes, active palette and wallpaper unchanged (already on original Dark Knight Smoke). Physical cycling not exercised. Backup: ~/.local/state/theme/wallpaper-exclusive.ninBRi. No theme JSON or wallpaper bytes changed.
+
+**2026-12-10 visual redundancy retirement (verified):** User explicitly selected exactly material-darker, palenight, dionysus, the-odyssey, apollo-after-dark and dream-bureaucracy for recoverable retirement. Existing exact-ID theme_engine.theme_delete mechanism applied individually, retaining original source/policy backups and moving three exact-owner upstream wallpaper directories (7 images, 2,790,365 image bytes) and two saved wallpaper selections into per-theme recovery directories. Other three themes had no local owned wallpapers or saved selections. Catalog 287 -> 281 (252 dark, 29 light); exact set difference equals six requested IDs, no new IDs exposed, cache/picker parity, retained wallpaper inventory size/mtime unchanged, previous retirement reasons preserved and managed/live policy byte parity. Active omarchy-flexoki-light unchanged. All recovery paths verified; 7 wallpaper retirement and 6 family dedupe regression tests passed; theme-dup-audit reports no remaining same-family pairs. Existing blossom_light contrast warning unchanged. Recovery receipt ~/.local/state/theme/visual-redundancy-retirement-9vwtl9f9/receipt.json. Veyl retirement job 48b926c69eb4c9d4bbc042b1141da034 and verification cc70e80351952709b53e4cd7d79af4ff exit 0. No permanent asset purge, no Sway restart, no commit or push. Physical picker invocation not exercised.

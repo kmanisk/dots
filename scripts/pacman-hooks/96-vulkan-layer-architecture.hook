@@ -1,0 +1,14 @@
+# Restore architecture metadata only when one of these layer packages is replaced.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = lsfg-vk
+Target = lib32-lsfg-vk
+Target = vkbasalt
+Target = lib32-vkbasalt
+
+[Action]
+Description = Correcting Vulkan layer architecture metadata...
+When = PostTransaction
+Exec = /usr/bin/python3 -I /usr/local/libexec/vulkan-layer-architecture.py

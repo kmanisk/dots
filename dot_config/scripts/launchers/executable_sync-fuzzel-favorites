@@ -38,6 +38,9 @@ while IFS='|' read -r name url icon; do
     # Stable filesystem-safe slug from the URL
     slug="$(printf '%s' "$url" | sed -E 's#^[a-z]+://##; s#^www\.##; s#[^0-9A-Za-z]+#-#g; s#^-+|-+$##g' | cut -c1-60)"
 
+    # Keep Google in bookmark/search mode, not in the application launcher.
+    [[ "$slug" == google-com && "$clean" == Google ]] && continue
+
     # Escape % for the .desktop Exec field (field codes)
     exec_url="$(printf '%s' "$url" | sed 's/%/%%/g')"
 

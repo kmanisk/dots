@@ -2,8 +2,10 @@
 # On-demand desktop action dispatcher; preserve the canonical Waydroid lifecycle.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+args=()
 case "${1:-}" in
     start) helper=waydroid-launcher ;;
+    photos) helper=waydroid-launcher; args=(com.google.android.apps.photos) ;;
     restart) helper=waydroid-restart ;;
     stop) helper=waydroid-stop ;;
     *) exit 2 ;;
@@ -23,7 +25,7 @@ tmp="$(mktemp -- "$state/.menu-$1.XXXXXX")"
 trap 'rm -f -- "$tmp"' EXIT
 mv -fT -- "$tmp" "$log"
 # Keep the regular-file log fd out of privileged/LXC child processes.
-if "$helper" 2>&1 | tee -- "$log" >/dev/null; then
+if "$helper" "${args[@]}" 2>&1 | tee -- "$log" >/dev/null; then
     exit 0
 else
     rc=$?

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Check or safely repair stale MediaStore URIs in Google Photos device_mgmt_batch.
+# Never modifies real media; always stops Photos and backs up gphotos0.db* first.
+set -euo pipefail
+
+mode="${1:---check}"
+case "$mode" in
+    --check|--repair) ;;
+    -h|--help)
+        echo "Usage: $(basename "$0") [--check | --repair]"
+        exit 0
+        ;;
+    *)
+        echo "Usage: $(basename "$0") [--check | --repair]" >&2
+        exit 2
+        ;;
+esac
+
+if ! systemctl is-active -q waydroid-container.service 2>/dev/null; then
+    echo "Waydroid container is not running." >&2
+    exit 1
+fi
+
+DB="/data/data/com.google.android.apps.photos/databases/gphotos0.db"
+
+if [[ "$mode" == "--check" ]]; then
+    sudo -n waydroid shell -- sh -c "
+        [ -r '$DB' ] || { echo 'MISSING_DB'; exit 1; }
+        sqlite3 -readonly '$DB' \"
+            SELECT 'BATCH_TOTAL=' || COUNT(*) || ',BYTES=' || COALESCE(SUM(size_bytes),0) FROM device_mgmt_batch;
+            SELECT 'STALE_MATCHABLE=' || COUNT(*) FROM device_mgmt_batch d JOIN local_media l ON d.path = l.filepath WHERE d.content_uri != l.content_uri;
+            SELECT 'STALE_MISSING=' || COUNT(*) FROM device_mgmt_batch d LEFT JOIN local_media l ON d.path = l.filepath WHERE l.filepath IS NULL;
+        \"
+    "
+    exit 0
+fi
+
+sudo -n waydroid shell -- sh -c '
+set -e
+DB="/data/data/com.google.android.apps.photos/databases/gphotos0.db"
+[ -r "$DB" ] || { echo "Photos database not found: $DB" >&2; exit 1; }
+
+am force-stop com.google.android.apps.photos
+sleep 1
+
+BK="/data/local/tmp/waydroid-photos-cleanup-repair-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BK"
+cp -a "${DB}"* "$BK/"
+echo "BACKUP_DIR=$BK"
+
+BEFORE="$(sqlite3 "$DB" "SELECT COUNT(*), (SELECT COUNT(*) FROM remote_media), (SELECT COUNT(*) FROM backup_folders) FROM local_media;")"
+STALE="$(sqlite3 "$DB" "SELECT COUNT(*) FROM device_mgmt_batch d LEFT JOIN local_media l ON d.path = l.filepath WHERE d.content_uri != l.content_uri OR l.filepath IS NULL;")"
+if [ "$STALE" -eq 0 ]; then
+    echo "NO_STALE_URIS (protected=$BEFORE)"
+    exit 0
+fi
+
+sqlite3 "$DB" "
+BEGIN IMMEDIATE;
+UPDATE device_mgmt_batch
+SET content_uri = (
+    SELECT l.content_uri FROM local_media l WHERE l.filepath = device_mgmt_batch.path
+)
+WHERE EXISTS (
+    SELECT 1 FROM local_media l
+    WHERE l.filepath = device_mgmt_batch.path
+      AND l.content_uri != device_mgmt_batch.content_uri
+      AND l.dedup_key IN (SELECT dedup_key FROM remote_media)
+);
+DELETE FROM device_mgmt_batch
+WHERE NOT EXISTS (
+    SELECT 1 FROM local_media l WHERE l.filepath = device_mgmt_batch.path
+);
+COMMIT;
+PRAGMA quick_check;
+"
+
+AFTER="$(sqlite3 "$DB" "SELECT COUNT(*), (SELECT COUNT(*) FROM remote_media), (SELECT COUNT(*) FROM backup_folders) FROM local_media;")"
+[ "$BEFORE" = "$AFTER" ] || { echo "Protected table mismatch: $BEFORE != $AFTER" >&2; exit 1; }
+sqlite3 "$DB" "SELECT '\''REPAIRED_BATCH='\'' || COUNT(*) || '\'',BYTES='\'' || COALESCE(SUM(size_bytes),0) FROM device_mgmt_batch;"
+'

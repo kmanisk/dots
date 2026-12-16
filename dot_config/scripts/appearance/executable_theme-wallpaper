@@ -7,6 +7,7 @@ canonical theme JSON; image bytes are cached only when the user asks for them.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import random
@@ -450,12 +451,12 @@ def upstream_images(theme_name: str, theme: dict | None = None) -> list[Path]:
 
 
 def cached_images(theme_name: str, theme: dict | None = None) -> list[Path]:
-    # Preserve repository order; append explicit local artwork of the same polarity.
+    # Preserve repository order; never borrow another theme\u0027s artwork.
     if theme is None:
         return []
     source = resolve_omarchy_wallpaper_source(theme_name, theme)
     upstream = upstream_images(source[0], source[1]) if source else []
-    return upstream + [p for p in wallpaper_match.images(theme) if p not in upstream]
+    return upstream
 
 
 def fetch(
@@ -594,28 +595,87 @@ def fetch(
         return upstream_images(theme_name, theme)
 
 
-def selected_image(theme_name: str, images: list[Path]) -> Path | None:
+def unique_images(images: list[Path]) -> tuple[list[Path], dict[Path, Path]]:
+    """Keep repository order; collapse duplicate paths and exact image bytes.
+    Only hash same-size files, so ordinary unique images need no extra reads.
+    """
+    unique = []
+    aliases = {}
+    by_size = {}
+    hashes = {}
+    def digest(path):
+        if path not in hashes:
+            with path.open("rb") as handle:
+                hashes[path] = hashlib.file_digest(handle, "sha256").digest()
+        return hashes[path]
+    for path in images:
+        try:
+            resolved = path.resolve(strict=True)
+            if resolved in aliases:
+                continue
+            size = resolved.stat().st_size
+            if not size or not resolved.is_file():
+                continue
+            group = by_size.setdefault(size, [])
+            canonical = next((p for p in group if digest(p) == digest(resolved)), None)
+            if canonical is None:
+                canonical = resolved
+                group.append(canonical)
+                unique.append(canonical)
+            aliases[resolved] = canonical
+        except OSError:
+            continue
+    return unique, aliases
+
+
+def displayed_image() -> Path | None:
+    try:
+        value = CURRENT_WALLPAPER.read_text(encoding="utf-8").strip()
+        return Path(value).resolve() if value else None
+    except OSError:
+        return None
+
+
+def selected_image(theme_name: str, images: list[Path], aliases=None) -> Path | None:
     if not images:
         return None
+    # The active output pointer takes priority over stale per-theme state.
+    # Inactive theme queries still report their own remembered selection.
+    if theme_name == active_theme_name():
+        current = displayed_image()
+        if current is not None:
+            return (aliases or {}).get(current, current if current in images else None)
     try:
         selected = state_file(theme_name).read_text(encoding="utf-8").strip()
     except OSError:
         selected = ""
-    remembered = wallpaper_match.remembered(images, selected)
-    if remembered is not None:
-        return remembered
-    try:
-        global_current = Path(CURRENT_WALLPAPER.read_text(encoding="utf-8").strip()).resolve()
-    except OSError:
-        global_current = None
-    if global_current:
-        for path in images:
-            try:
-                if path.resolve() == global_current:
-                    return path
-            except OSError:
-                pass
-    return None
+    return wallpaper_match.remembered(images, selected)
+
+
+def cycle_local(theme_name: str, command: str) -> int:
+    """Resolve current selection and apply within one transaction; no network."""
+    with theme_apply_lock():
+        if active_theme_name() != theme_name:
+            return 0
+        _, theme = load_theme(theme_name)
+        if (theme.get("assets") or {}).get("background_mode") == "solid":
+            return 0
+        paths = cached_images(theme_name, theme)
+        if len(paths) <= 1:
+            return 0
+        images, aliases = unique_images(paths)
+        if len(images) <= 1:
+            return 0
+        selected = selected_image(theme_name, images, aliases)
+        if command == "random":
+            target = random.choice([p for p in images if p != selected])
+        elif selected not in images:
+            target = images[0] if command == "next" else images[-1]
+        else:
+            offset = 1 if command == "next" else -1
+            target = images[(images.index(selected) + offset) % len(images)]
+        apply(theme_name, target, images.index(target) + 1, len(images))
+        return 0
 
 
 def remember(theme_name: str, path: Path) -> None:
@@ -627,6 +687,8 @@ def remember(theme_name: str, path: Path) -> None:
 
 
 def apply(theme_name: str, path: Path, position: int, total: int) -> None:
+    if displayed_image() == path.resolve():
+        return
     if not WSET.is_file():
         die(f"missing wallpaper helper: {WSET}")
     display, warm_task = wallpaper_render.choose(path)
@@ -728,10 +790,8 @@ Commands:
   list [theme]       Show wallpaper policy, source candidates and local state
   current [theme]    Show the remembered wallpaper for a theme
 
-Theme defaults to the currently active theme. Omarchy themes use only wallpapers
-shipped by their own GitHub repository. Non-Omarchy palettes resolve exact/alias matches
-first, then an artistic/technical semantic Omarchy donor scored against the palette.
-Solid color is the last fallback. Network access occurs only for the resolved repository.
+Theme defaults to the active theme. Only the theme\u0027s own repository artwork is used.
+Themes without their own artwork use a solid palette background. No shared pool or donors.
 """)
 
 
@@ -760,7 +820,8 @@ def main() -> int:
         theme_arg = args[1] if len(args) > 1 else None
 
     theme_name, theme = load_theme(theme_arg)
-    cycle_command = command in {"next", "prev", "random"}
+    if command in {"next", "prev", "random"}:
+        return cycle_local(theme_name, command)
     # A solid-only palette has no image to cycle. Do not even consult donors,
     # spawn a hydration worker, call wset or notify on hotkey presses.
     if command in {"next", "prev", "random", "set"} and (theme.get("assets") or {}).get("background_mode") == "solid":
@@ -778,7 +839,7 @@ def main() -> int:
         print(f"Theme: {theme.get('display_name') or theme_name} ({theme_name})")
         kind = str(source_info.get("kind") or "none")
         if source_theme is None:
-            print("Wallpaper policy: local color matches, or solid fallback if none")
+            print("Wallpaper policy: solid palette background (no own repository artwork)")
         elif kind == "own":
             print("Wallpaper policy: repository-authoritative (own Omarchy repository)")
         elif kind == "alias":
@@ -797,7 +858,7 @@ def main() -> int:
         for index, item in enumerate(candidates, 1):
             print(f"  {index}. {item}")
         images = cached_images(theme_name, theme)
-        print(f"Local: {len(images)} (including {len(wallpaper_match.images(theme))} color-matched shared options)")
+        print(f"Local: {len(images)} own wallpaper(s)")
         selected = selected_image(theme_name, images)
         for index, path in enumerate(images, 1):
             marker = " *" if selected == path else ""
@@ -864,52 +925,20 @@ def main() -> int:
         wallpaper_maintenance.refresh()
         return 0
 
-    # Interactive cycling is strictly local when a valid scoped cache exists.
-    # Repository discovery/repair belongs to detached hydration, never the hotkey
-    # critical path. This also makes polluted legacy monorepo manifests harmless:
-    # cached_images() filters them to this theme's canonical wallpaper subtree.
-    images = cached_images(theme_name, theme)
-    # Zero/one locally cached image cannot produce a different wallpaper.
-    # For an empty cache, the effective repository metadata must enumerate at
-    # least two choices before we even consider network discovery/downloading.
-    # Keep explicit `fetch`/`refresh` available for users to populate a cache.
-    if cycle_command and (len(images) == 1 or (not images and len(candidates) <= 1)):
-        return 0
-    if not images and source_name:
-        images = ensure_images(theme_name, theme)
-        wallpaper_maintenance.refresh()
-        wallpaper_match.read_index.cache_clear()
-        images = cached_images(theme_name, theme)
-    if not images:
-        die("no cached wallpapers available")
-    # Even a partial fetch that yields only one image must not reapply it.
-    if cycle_command and len(images) == 1:
-        return 0
-    selected = selected_image(theme_name, images)
-
-    if command == "set":
-        assert index_arg is not None
-        if index_arg < 1 or index_arg > len(images):
-            die(f"wallpaper index must be between 1 and {len(images)}")
-        target_index = index_arg - 1
-    elif command == "random":
-        choices = list(range(len(images)))
-        if selected in images and len(choices) > 1:
-            choices.remove(images.index(selected))
-        target_index = random.choice(choices)
-    elif selected not in images:
-        target_index = 0 if command == "next" else len(images) - 1
-    else:
-        current_index = images.index(selected)
-        delta = 1 if command == "next" else -1
-        target_index = (current_index + delta) % len(images)
-
-    # A hotkey may finish after a concurrent theme switch; never let an
-    # implicitly selected old palette overwrite the newly active wallpaper.
+    # Explicit set may populate a cold cache. Cycling never enters this path.
+    if not cached_images(theme_name, theme) and source_name:
+        ensure_images(theme_name, theme)
     with theme_apply_lock():
         if theme_arg is None and active_theme_name() != theme_name:
             return 0
-        apply(theme_name, images[target_index], target_index + 1, len(images))
+        _, theme = load_theme(theme_name)
+        images = cached_images(theme_name, theme)
+        if not images:
+            die("no cached wallpapers available")
+        assert index_arg is not None
+        if index_arg < 1 or index_arg > len(images):
+            die(f"wallpaper index must be between 1 and {len(images)}")
+        apply(theme_name, images[index_arg - 1], index_arg, len(images))
     return 0
 
 

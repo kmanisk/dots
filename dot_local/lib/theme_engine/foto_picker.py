@@ -178,7 +178,7 @@ def pick(backend, binary=BIN, test=False, extra=()):
                 with tempfile.TemporaryDirectory(prefix="foto-theme-", dir=runtime) as tmp:
                     cfg = Path(tmp)/"config.kdl"
                     cfg.write_text(config_text())
-                    result = subprocess.run([str(binary),"--config",str(cfg),"--dmenu","--only-match","--no-icons","--with-nth","1","--match-nth","1","--accept-nth","2",*extra],input="".join("\t".join(row)+"\n" for row in entries),capture_output=True,text=True)
+                    result = subprocess.run([str(binary),"--config",str(cfg),"--dmenu","--only-match","--no-icons","--with-nth","1","--match-nth","1","--accept-nth","2","--pin-namespace","themes","--pin-id-nth","2",*extra],input="".join("\t".join(row)+"\n" for row in entries),capture_output=True,text=True)
                 if result.returncode == 1 and not result.stderr.strip():
                     return 0
                 # Wayland keyboard warnings are harmless on some simulated inputs.

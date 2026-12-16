@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index 34f80fb..fa6b2b9 100644
+index 34f80fb..d999959 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,6 +1,6 @@
@@ -11,7 +11,7 @@ index 34f80fb..fa6b2b9 100644
  [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
  [![Version](https://img.shields.io/badge/version-0.2.5-informational.svg)](CHANGELOG.md)
  [![Wayland](https://img.shields.io/badge/Wayland-layer--shell-7aa2f7.svg)](https://wayland.freedesktop.org/)
-@@ -11,6 +11,88 @@ river). It replaces fuzzel-style launchers while adding a visual wallpaper
+@@ -11,6 +11,90 @@ river). It replaces fuzzel-style launchers while adding a visual wallpaper
  browser, a native background daemon, KDL configuration and a deliberately small
  runtime footprint: no GTK, no Qt, no GPU requirement.
  
@@ -29,6 +29,8 @@ index 34f80fb..fa6b2b9 100644
 +- **Native menus:** `--desktop`, `--bookmarks` and `--web-search`, native
 +  palette/scale integration, application previews, custom selector actions,
 +  keyboard navigation and managed workspace protection.
++- **Persistent selector pins:** opt-in Ctrl+P pin/unpin using stable entry IDs,
++  independent namespaces, pinned-first matching and an inline indicator.
 +- **Faster rendering:** reusable Wayland SHM buffers, partial damage,
 +  coalesced animation frames, bounded text and icon caches, target-size icon
 +  decoding and lazy thumbnail work. Stage 1.1 reclaims old SHM pools on
@@ -100,7 +102,7 @@ index 34f80fb..fa6b2b9 100644
  <p align="center"><img src="docs/screenshots/apps.png" alt="foto application launcher" width="640"></p>
  
  ## Screenshots
-@@ -113,7 +195,7 @@ The installer detects Arch, Debian/Ubuntu, Fedora/RHEL and openSUSE and installs
+@@ -113,7 +197,7 @@ The installer detects Arch, Debian/Ubuntu, Fedora/RHEL and openSUSE and installs
  
  ## Installation
  
@@ -109,7 +111,7 @@ index 34f80fb..fa6b2b9 100644
  
  ```bash
  curl -fsSL https://github.com/SONGOKU00mjk/Foto/releases/latest/download/install.sh | bash
-@@ -127,7 +209,7 @@ avoid `/usr/local`, or `--no-deps` to skip package-manager calls:
+@@ -127,7 +211,7 @@ avoid `/usr/local`, or `--no-deps` to skip package-manager calls:
  curl -fsSL https://github.com/SONGOKU00mjk/Foto/releases/latest/download/install.sh | bash -s -- --user
  ```
  
@@ -118,7 +120,7 @@ index 34f80fb..fa6b2b9 100644
  
  ```bash
  git clone https://github.com/SONGOKU00mjk/Foto
-@@ -147,7 +229,7 @@ The installer:
+@@ -147,7 +231,7 @@ The installer:
  Options: `--build` (compile from source), `--user` (never install a system
  package), `--no-deps` (skip package-manager calls).
  
@@ -127,16 +129,36 @@ index 34f80fb..fa6b2b9 100644
  
  ```bash
  # Debian / Ubuntu
-@@ -324,7 +406,7 @@ printf 'firefox\tFirefox\tbrowser\n' | foto --dmenu0 --with-nth 2 --match-nth 2
+@@ -324,7 +408,27 @@ printf 'firefox\tFirefox\tbrowser\n' | foto --dmenu0 --with-nth 2 --match-nth 2
  returns that query like fuzzel's dmenu. `--index` prints the original input
  index instead of the accepted field.
  
 -## Performance
++### Persistent selector pins
++
++Enable pins for a non-sensitive, single-selection `--dmenu` catalog:
++
++```bash
++printf 'Alpha\tid-a\nBeta\tid-b\n' |
++  foto --dmenu --only-match --with-nth 1 --accept-nth 2 \
++    --pin-namespace example --pin-id-nth 2
++```
++
++Ctrl+P toggles the highlighted entry without closing the menu. Matching pinned
++rows appear first, preserving the relative ranking within each group and the
++original output values and indices. Use a stable identity field, not a display
++label or list position. Each namespace persists up to 512 IDs in
++`$XDG_STATE_HOME/foto/pins/NAME.json` (default `~/.local/state/foto/pins/`).
++Writes are atomic; disabled selectors do not access pin storage.
++No new dependencies or background services. Password, multi-select and
++custom-key combinations are not supported. Keep sensitive clipboard data and
++retention policies in the caller's existing backend.
++
 +## Historical upstream performance
  
  Measured on niri 26.04, 1920×1080, release build:
  
-@@ -380,3 +462,22 @@ This is a vibe-coded project: it was built iteratively with heavy AI assistance,
+@@ -380,3 +484,22 @@ This is a vibe-coded project: it was built iteratively with heavy AI assistance,
  reviewed feature by feature on a live Wayland session. It is intended as a
  practical daily driver, not as audited or production-grade software. Review the
  code and back up your configuration before relying on it in critical setups.
@@ -1019,10 +1041,10 @@ index fdb2265..cc9b2f9 100644
          let path = resolver.lookup("demo", 48).unwrap();
          assert!(path.ends_with("48x48/apps/demo.png"));
 diff --git a/src/cli.rs b/src/cli.rs
-index b207e64..b338d18 100644
+index b207e64..03337d9 100644
 --- a/src/cli.rs
 +++ b/src/cli.rs
-@@ -17,6 +17,50 @@ pub struct Cli {
+@@ -17,6 +17,58 @@ pub struct Cli {
      #[arg(long, global = true, value_name = "PATH")]
      pub config: Option<PathBuf>,
  
@@ -1037,6 +1059,14 @@ index b207e64..b338d18 100644
 +    /// Additional explicit selector action, CODE:Ctrl+Key (codes 10 through 19).
 +    #[arg(long = "custom-key", value_parser = parse_custom_key)]
 +    pub custom_keys: Vec<(i32, crate::config::KeyChord)>,
++
++    /// Persist Ctrl+P pins for a named, non-sensitive dmenu catalog.
++    #[arg(long, value_parser = crate::pins::parse_namespace, requires_all = ["dmenu", "pin_id_nth"], conflicts_with_all = ["password", "multi_select", "custom_keys", "prompt_only"])]
++    pub pin_namespace: Option<String>,
++
++    /// Stable, non-secret identity field (1-based); independent of display and output.
++    #[arg(long, value_parser = parse_nth, requires = "pin_namespace")]
++    pub pin_id_nth: Option<usize>,
 +
 +    /// Toggle multiple rows with Space or Ctrl+Space; accept original rows in order.
 +    #[arg(long, requires = "dmenu")]
@@ -1073,7 +1103,7 @@ index b207e64..b338d18 100644
      /// Read entries from stdin and print the selection (fuzzel compatible).
      #[arg(long)]
      pub dmenu: bool,
-@@ -85,6 +129,14 @@ pub struct Cli {
+@@ -85,6 +137,14 @@ pub struct Cli {
      #[arg(long = "no-icons")]
      pub no_icons: bool,
  
@@ -1088,13 +1118,15 @@ index b207e64..b338d18 100644
      /// Icon theme name to use.
      #[arg(long = "icon-theme", value_name = "NAME")]
      pub icon_theme: Option<String>,
-@@ -218,6 +270,14 @@ pub enum WallpaperAction {
+@@ -218,6 +278,16 @@ pub enum WallpaperAction {
  
  #[derive(Debug, Clone)]
  pub struct Options {
 +    pub suggest_engine: Option<String>,
 +    pub web_engine_picker: bool,
 +    pub custom_keys: Vec<(i32, crate::config::KeyChord)>,
++    pub pin_namespace: Option<String>,
++    pub pin_id_nth: Option<usize>,
 +    pub multi_select: bool,
 +    pub no_mouse: bool,
 +    pub native_bookmarks: bool,
@@ -1103,7 +1135,7 @@ index b207e64..b338d18 100644
      pub dmenu: bool,
      pub dmenu0: bool,
      pub index: bool,
-@@ -234,6 +294,7 @@ pub struct Options {
+@@ -234,6 +304,7 @@ pub struct Options {
      pub height: Option<u32>,
      pub output: Option<String>,
      pub no_icons: bool,
@@ -1111,13 +1143,15 @@ index b207e64..b338d18 100644
      pub select: Option<String>,
      pub select_index: Option<usize>,
      pub password: Option<char>,
-@@ -247,6 +308,14 @@ pub struct Options {
+@@ -247,6 +318,16 @@ pub struct Options {
  impl From<&Cli> for Options {
      fn from(cli: &Cli) -> Self {
          Self {
 +            suggest_engine: cli.suggest_engine.clone(),
 +            web_engine_picker: cli.web_engine_picker,
 +            custom_keys: cli.custom_keys.clone(),
++            pin_namespace: cli.pin_namespace.clone(),
++            pin_id_nth: cli.pin_id_nth,
 +            multi_select: cli.multi_select,
 +            no_mouse: cli.no_mouse,
 +            native_bookmarks: cli.bookmarks,
@@ -1126,7 +1160,7 @@ index b207e64..b338d18 100644
              dmenu: cli.dmenu || cli.dmenu0,
              dmenu0: cli.dmenu0,
              index: cli.index,
-@@ -263,6 +332,13 @@ impl From<&Cli> for Options {
+@@ -263,6 +344,13 @@ impl From<&Cli> for Options {
              height: cli.height,
              output: cli.output.clone(),
              no_icons: cli.no_icons,
@@ -1140,7 +1174,7 @@ index b207e64..b338d18 100644
              select: cli.select.clone(),
              select_index: cli.select_index,
              password: cli.password.as_ref().and_then(|mask| mask.chars().next()),
-@@ -275,6 +351,19 @@ impl From<&Cli> for Options {
+@@ -275,6 +363,19 @@ impl From<&Cli> for Options {
      }
  }
  
@@ -1160,7 +1194,7 @@ index b207e64..b338d18 100644
  fn parse_nth(value: &str) -> Result<usize, String> {
      let nth: usize = value
          .parse()
-@@ -335,14 +424,29 @@ pub fn split_dmenu_input(input: &str, nul: bool) -> Vec<String> {
+@@ -335,14 +436,29 @@ pub fn split_dmenu_input(input: &str, nul: bool) -> Vec<String> {
  
  impl Options {
      pub fn dmenu_display<'a>(&self, line: &'a str) -> &'a str {
@@ -2145,10 +2179,10 @@ index 0000000..6f9447b
 +    }
 +}
 diff --git a/src/main.rs b/src/main.rs
-index c3e4854..42fe033 100644
+index c3e4854..ee230de 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -1,14 +1,18 @@
+@@ -1,14 +1,19 @@
  // SPDX-License-Identifier: GPL-3.0-only
  //! foto: a fast, image-aware Wayland launcher.
  
@@ -2157,6 +2191,7 @@ index c3e4854..42fe033 100644
  mod cli;
  mod config;
 +mod desktop_menu;
++mod pins;
  mod render;
  mod search;
  mod state;
@@ -2167,7 +2202,7 @@ index c3e4854..42fe033 100644
  mod xdg;
  
  use std::io::Read;
-@@ -26,6 +30,15 @@ fn main() {
+@@ -26,6 +31,15 @@ fn main() {
      let started = Instant::now();
      let cli = Cli::parse();
      init_logging(&cli.log_level);
@@ -2183,6 +2218,258 @@ index c3e4854..42fe033 100644
  
      if matches!(cli.command, Some(Command::WallDaemon)) {
          if let Err(err) = wallpaper::daemon::run() {
+diff --git a/src/pins.rs b/src/pins.rs
+new file mode 100644
+index 0000000..7941153
+--- /dev/null
++++ b/src/pins.rs
+@@ -0,0 +1,246 @@
++// SPDX-License-Identifier: GPL-3.0-only
++//! Opt-in, namespace-scoped pins for selectors with stable non-secret row IDs.
++use std::collections::BTreeSet;
++use std::fs::{DirBuilder, File, OpenOptions};
++use std::io::{self, Read, Write};
++use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
++use std::path::{Path, PathBuf};
++
++const MAX_PINS: usize = 512;
++const MAX_ID_BYTES: usize = 256;
++const MAX_FILE_BYTES: u64 = 1024 * 1024;
++
++pub fn parse_namespace(value: &str) -> Result<String, String> {
++    if !value.is_empty()
++        && value.len() <= 64
++        && value
++            .bytes()
++            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
++    {
++        Ok(value.to_owned())
++    } else {
++        Err("pin namespace must contain 1–64 ASCII letters, digits, '-' or '_'".into())
++    }
++}
++
++fn valid_id(value: &str) -> bool {
++    !value.is_empty() && value.len() <= MAX_ID_BYTES && !value.chars().any(char::is_control)
++}
++
++fn invalid(message: &str) -> io::Error {
++    io::Error::new(io::ErrorKind::InvalidData, message)
++}
++
++fn load(path: &Path) -> io::Result<BTreeSet<String>> {
++    let file = match File::open(path) {
++        Ok(file) => file,
++        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
++        Err(err) => return Err(err),
++    };
++    let mut bytes = Vec::new();
++    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
++    if bytes.len() as u64 > MAX_FILE_BYTES {
++        return Err(invalid("pin store is too large"));
++    }
++    let ids: BTreeSet<String> = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
++    if ids.len() > MAX_PINS || ids.iter().any(|id| !valid_id(id)) {
++        return Err(invalid("invalid pin store"));
++    }
++    Ok(ids)
++}
++
++/// Keeps only a compact membership bitmap on the rendering/search path.
++/// The row ID is never the display text or the transient ranking position.
++pub struct Pins {
++    path: PathBuf,
++    field: usize,
++    delimiter: char,
++    flags: Vec<bool>,
++    any: bool,
++}
++
++impl Pins {
++    pub fn open(
++        namespace: &str,
++        field: usize,
++        delimiter: char,
++        rows: &[String],
++    ) -> io::Result<Self> {
++        let namespace = parse_namespace(namespace).map_err(io::Error::other)?;
++        Self::at(
++            crate::xdg::state_dir()
++                .join("pins")
++                .join(format!("{namespace}.json")),
++            field,
++            delimiter,
++            rows,
++        )
++    }
++
++    fn at(path: PathBuf, field: usize, delimiter: char, rows: &[String]) -> io::Result<Self> {
++        if field == 0 {
++            return Err(invalid("pin identity field must be 1-based"));
++        }
++        let ids = load(&path)?;
++        let mut state = Self {
++            path,
++            field,
++            delimiter,
++            flags: Vec::new(),
++            any: false,
++        };
++        state.update(rows, &ids);
++        Ok(state)
++    }
++
++    fn id<'a>(&self, row: &'a str) -> Option<&'a str> {
++        // Missing fields must never fall back to the whole row.
++        row.split(self.delimiter)
++            .nth(self.field - 1)
++            .filter(|id| valid_id(id))
++    }
++
++    fn update(&mut self, rows: &[String], ids: &BTreeSet<String>) {
++        if ids.is_empty() {
++            self.flags.clear();
++            self.any = false;
++            return;
++        }
++        self.flags = rows
++            .iter()
++            .map(|row| self.id(row).is_some_and(|id| ids.contains(id)))
++            .collect();
++        self.any = self.flags.iter().any(|&flag| flag);
++    }
++
++    pub fn contains(&self, index: usize) -> bool {
++        self.flags.get(index).copied().unwrap_or(false)
++    }
++
++    /// Stable partition: pinned matching rows first; preserve all ranking and
++    /// original indices within each group.
++    pub fn prioritize(&self, hits: &mut [crate::search::Hit]) {
++        if self.any {
++            hits.sort_by_key(|hit| !self.contains(hit.index));
++        }
++    }
++
++    pub fn toggle(&mut self, rows: &[String], index: usize) -> io::Result<()> {
++        let id = rows
++            .get(index)
++            .and_then(|row| self.id(row))
++            .ok_or_else(|| invalid("row has no valid stable pin ID"))?;
++        let dir = self
++            .path
++            .parent()
++            .ok_or_else(|| invalid("invalid pin path"))?;
++        DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
++        // Lock only the explicit mutation, not startup, search or rendering.
++        // Reload under the lock so concurrent invocations cannot lose updates.
++        let lock = OpenOptions::new()
++            .write(true)
++            .create(true)
++            .truncate(false)
++            .mode(0o600)
++            .open(self.path.with_extension("lock"))?;
++        lock.try_lock().map_err(io::Error::other)?;
++        let mut ids = load(&self.path)?;
++        if !ids.remove(id) {
++            if ids.len() >= MAX_PINS {
++                return Err(invalid("pin limit reached"));
++            }
++            ids.insert(id.to_owned());
++        }
++        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
++        serde_json::to_writer(tmp.as_file_mut(), &ids).map_err(io::Error::other)?;
++        tmp.as_file_mut().write_all(b"\n")?;
++        tmp.as_file().sync_all()?;
++        tmp.persist(&self.path).map_err(|err| err.error)?;
++        // File content is synced and rename is atomic. Directory fsync is best
++        // effort: a failure cannot undo the already-committed rename.
++        let _ = File::open(dir).and_then(|dir| dir.sync_all());
++        self.update(rows, &ids);
++        Ok(())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::fs;
++    fn rows() -> Vec<String> {
++        ["alpha\ta", "beta\tb", "renamed\ta", "missing", "emoji\t👩‍💻"]
++            .map(str::to_owned)
++            .to_vec()
++    }
++
++    #[test]
++    fn stable_ids_persist_and_aliases_share_membership() {
++        let dir = tempfile::tempdir().unwrap();
++        let path = dir.path().join("themes.json");
++        let rows = rows();
++        let mut a = Pins::at(path.clone(), 2, '\t', &rows).unwrap();
++        assert!(!path.exists());
++        a.toggle(&rows, 0).unwrap();
++        assert!(a.contains(0) && a.contains(2) && !a.contains(1));
++        let reordered = vec![rows[1].clone(), rows[2].clone(), rows[4].clone()];
++        let mut b = Pins::at(path.clone(), 2, '\t', &reordered).unwrap();
++        assert!(b.contains(1) && !b.contains(0));
++        b.toggle(&reordered, 2).unwrap();
++        a.toggle(&rows, 0).unwrap();
++        let c = Pins::at(path, 2, '\t', &rows).unwrap();
++        assert!(!c.contains(0) && c.contains(4));
++    }
++
++    #[test]
++    fn ranking_is_stable_and_source_indices_unchanged() {
++        let dir = tempfile::tempdir().unwrap();
++        let rows = rows();
++        let mut pins = Pins::at(dir.path().join("test.json"), 2, '\t', &rows).unwrap();
++        pins.toggle(&rows, 0).unwrap();
++        let mut hits: Vec<_> = [4, 2, 1, 0]
++            .into_iter()
++            .map(|index| crate::search::Hit {
++                index,
++                score: 1,
++                ranges: vec![],
++            })
++            .collect();
++        pins.prioritize(&mut hits);
++        assert_eq!(
++            hits.iter().map(|h| h.index).collect::<Vec<_>>(),
++            [2, 0, 4, 1]
++        );
++    }
++
++    #[test]
++    fn invalid_ids_namespaces_and_corrupt_stores_fail_closed() {
++        let dir = tempfile::tempdir().unwrap();
++        let path = dir.path().join("test.json");
++        let rows = rows();
++        assert!(parse_namespace("../oops").is_err());
++        assert!(parse_namespace("themes").is_ok());
++        let mut pins = Pins::at(path.clone(), 2, '\t', &rows).unwrap();
++        assert!(pins.toggle(&rows, 3).is_err());
++        assert!(!path.exists());
++        fs::write(&path, b"invalid json").unwrap();
++        assert!(pins.toggle(&rows, 0).is_err());
++        assert_eq!(fs::read(&path).unwrap(), b"invalid json");
++    }
++
++    #[test]
++    fn namespaces_are_independent_and_locked_mutations_fail_without_writes() {
++        let dir = tempfile::tempdir().unwrap();
++        let rows = rows();
++        let path = dir.path().join("a.json");
++        let mut a = Pins::at(path.clone(), 2, '\t', &rows).unwrap();
++        let b = Pins::at(dir.path().join("b.json"), 2, '\t', &rows).unwrap();
++        let lock = File::create(path.with_extension("lock")).unwrap();
++        lock.try_lock().unwrap();
++        assert!(a.toggle(&rows, 0).is_err());
++        assert!(!path.exists());
++        drop(lock);
++        a.toggle(&rows, 0).unwrap();
++        assert!(!b.contains(0));
++    }
++}
 diff --git a/src/render/canvas.rs b/src/render/canvas.rs
 index 37be9c6..ca93bc8 100644
 --- a/src/render/canvas.rs
@@ -4389,7 +4676,7 @@ index 0000000..ddd2efb
 +    }
 +}
 diff --git a/src/ui.rs b/src/ui.rs
-index 946a76c..44f5173 100644
+index 946a76c..f951404 100644
 --- a/src/ui.rs
 +++ b/src/ui.rs
 @@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
@@ -4531,7 +4818,7 @@ index 946a76c..44f5173 100644
      if bench {
          eprintln!(
              "  text+icons: {:.1} ms",
-@@ -231,7 +298,6 @@ pub fn run(
+@@ -231,10 +298,25 @@ pub fn run(
          phase = Instant::now();
      }
      let thumbs = Thumbnailer::new(thumb_tx);
@@ -4539,9 +4826,30 @@ index 946a76c..44f5173 100644
      let pool = SlotPool::new((width * height * 4) as usize, &shm)
          .map_err(|err| anyhow::anyhow!("cannot create shm pool: {err}"))?;
  
-@@ -245,11 +311,18 @@ pub fn run(
++    let pins = match (
++        &options.pin_namespace,
++        options.pin_id_nth,
++        dmenu_items.as_deref(),
++    ) {
++        (Some(namespace), Some(field), Some(rows)) => {
++            match crate::pins::Pins::open(namespace, field, options.nth_delimiter, rows) {
++                Ok(pins) => Some(Box::new(pins)),
++                Err(err) => {
++                    tracing::warn!("cannot load selector pins: {err}");
++                    None
++                }
++            }
++        }
++        _ => None,
++    };
+     let selected_output = options.output.clone();
+     let mut ui = Ui {
+         qh: qh.clone(),
+@@ -244,12 +326,20 @@ pub fn run(
+         options,
          mode,
          dmenu: dmenu_items,
++        pins,
          prompt_only,
 +        suggest_state: crate::suggestions::State::configured(suggestion_settings),
 +        suggest_timer: None,
@@ -4558,7 +4866,7 @@ index 946a76c..44f5173 100644
          selection: 0,
          scroll: 0,
          usage,
-@@ -269,7 +342,14 @@ pub fn run(
+@@ -269,7 +359,14 @@ pub fn run(
          last_ime: None,
          ime_enabled: false,
          shm,
@@ -4574,7 +4882,7 @@ index 946a76c..44f5173 100644
          layer,
          seats,
          outputs,
-@@ -295,6 +375,7 @@ pub fn run(
+@@ -295,6 +392,7 @@ pub fn run(
          closing: false,
          pending_exit: None,
          selection_anim: None,
@@ -4582,7 +4890,7 @@ index 946a76c..44f5173 100644
          last_resize: None,
          last_click: None,
          text,
-@@ -313,6 +394,18 @@ pub fn run(
+@@ -313,6 +411,18 @@ pub fn run(
          cursor_theme: None,
      };
  
@@ -4601,7 +4909,7 @@ index 946a76c..44f5173 100644
      if let Some(search) = ui.options.search.clone() {
          ui.query = search;
          ui.cursor = ui.query.len();
-@@ -352,6 +445,35 @@ pub fn run(
+@@ -352,6 +462,35 @@ pub fn run(
              }
          })
          .map_err(|err| anyhow::anyhow!("cannot insert thumbnail channel: {err}"))?;
@@ -4637,7 +4945,7 @@ index 946a76c..44f5173 100644
      WaylandSource::new(conn, queue)
          .insert(loop_handle)
          .map_err(|err| anyhow::anyhow!("cannot insert Wayland source: {err}"))?;
-@@ -414,13 +536,361 @@ impl Ui {
+@@ -414,13 +553,380 @@ impl Ui {
              },
          };
          match self.kind() {
@@ -4787,6 +5095,25 @@ index 946a76c..44f5173 100644
 +        }
 +        self.text
 +            .draw(canvas, fields[2], x, ty, font * 0.85, rgba(c.text), w);
++    }
++
++    fn toggle_pin(&mut self) {
++        let Some(index) = self.hits.get(self.selection).map(|hit| hit.index) else {
++            return;
++        };
++        let (Some(pins), Some(rows)) = (&mut self.pins, &self.dmenu) else {
++            return;
++        };
++        if let Err(err) = pins.toggle(rows, index) {
++            tracing::warn!("cannot toggle selector pin: {err}");
++            return;
++        }
++        self.refresh();
++        if let Some(position) = self.hits.iter().position(|hit| hit.index == index) {
++            self.selection = position;
++            self.ensure_visible();
++        }
++        self.redraw();
 +    }
 +
 +    fn theme_command(&mut self, action: &str) {
@@ -5000,7 +5327,7 @@ index 946a76c..44f5173 100644
          let hits = match self.mode {
              Mode::Apps => {
                  if let Some(items) = &self.dmenu {
-@@ -428,8 +898,22 @@ impl Ui {
+@@ -428,8 +934,22 @@ impl Ui {
                          .iter()
                          .enumerate()
                          .filter_map(|(index, line)| {
@@ -5025,7 +5352,7 @@ index 946a76c..44f5173 100644
                              hit.index = index;
                              if self.options.dmenu_match(line) != self.options.dmenu_display(line) {
                                  hit.ranges.clear();
-@@ -437,10 +921,18 @@ impl Ui {
+@@ -437,10 +957,18 @@ impl Ui {
                              Some(hit)
                          })
                          .collect();
@@ -5046,12 +5373,15 @@ index 946a76c..44f5173 100644
                  }
              }
              Mode::Wallpapers => {
-@@ -462,9 +954,18 @@ impl Ui {
+@@ -462,9 +990,21 @@ impl Ui {
                  hits
              }
          };
 +        self.previous_app_query = app_search.then(|| self.query.clone());
          self.hits = hits;
++        if let Some(pins) = &self.pins {
++            pins.prioritize(&mut self.hits);
++        }
          self.selection_anim = None;
 -        if self.options.auto_select && self.hits.len() == 1 {
 +        if self.theme_picker() || self.bookmark_picker() || self.options.desktop {
@@ -5066,7 +5396,7 @@ index 946a76c..44f5173 100644
              self.selection = 0;
          }
          if self.hits.is_empty() {
-@@ -481,7 +982,16 @@ impl Ui {
+@@ -481,7 +1021,16 @@ impl Ui {
          if !self.configured || !self.config.window.auto_height {
              return;
          }
@@ -5084,7 +5414,7 @@ index 946a76c..44f5173 100644
          let (width, height) = size_for(&self.config, &self.options, self.mode, count, count);
          let request = (width, height);
          if height != self.height && self.last_resize != Some(request) {
-@@ -524,53 +1034,71 @@ impl Ui {
+@@ -524,53 +1073,71 @@ impl Ui {
              return;
          }
          let previous = self.selection;
@@ -5177,7 +5507,7 @@ index 946a76c..44f5173 100644
          self.query.insert_str(self.cursor, text);
          self.cursor += text.len();
          self.selection = 0;
-@@ -578,6 +1106,10 @@ impl Ui {
+@@ -578,6 +1145,10 @@ impl Ui {
      }
  
      fn backspace(&mut self) {
@@ -5188,7 +5518,7 @@ index 946a76c..44f5173 100644
          if self.cursor == 0 {
              return;
          }
-@@ -592,6 +1124,10 @@ impl Ui {
+@@ -592,6 +1163,10 @@ impl Ui {
      }
  
      fn delete_forward(&mut self) {
@@ -5199,7 +5529,7 @@ index 946a76c..44f5173 100644
          if self.cursor >= self.query.len() {
              return;
          }
-@@ -604,12 +1140,11 @@ impl Ui {
+@@ -604,12 +1179,11 @@ impl Ui {
      }
  
      fn delete_word(&mut self) {
@@ -5217,7 +5547,7 @@ index 946a76c..44f5173 100644
          self.query.replace_range(cut..self.cursor, "");
          self.cursor = cut;
      }
-@@ -690,9 +1225,70 @@ impl Ui {
+@@ -690,9 +1264,70 @@ impl Ui {
          }
      }
  
@@ -5289,7 +5619,7 @@ index 946a76c..44f5173 100644
              self.quit(0);
              return;
          }
-@@ -703,7 +1299,11 @@ impl Ui {
+@@ -703,7 +1338,11 @@ impl Ui {
                      crate::cli::dmenu_output(&self.options, None, self.selection, &self.query)
              {
                  // fuzzel-compatible dmenu behavior: an unmatched query is a custom entry.
@@ -5302,7 +5632,7 @@ index 946a76c..44f5173 100644
                  self.quit(0);
              }
              return;
-@@ -719,7 +1319,11 @@ impl Ui {
+@@ -719,7 +1358,11 @@ impl Ui {
                              &self.query,
                          )
                      {
@@ -5315,7 +5645,7 @@ index 946a76c..44f5173 100644
                          self.quit(0);
                      }
                      return;
-@@ -925,67 +1529,204 @@ impl Ui {
+@@ -925,46 +1568,181 @@ impl Ui {
      }
  
      fn redraw(&mut self) {
@@ -5401,6 +5731,11 @@ index 946a76c..44f5173 100644
 -            canvas[index + 1] = source[index + 1];
 -            canvas[index + 2] = source[index];
 -            canvas[index + 3] = source[index + 3];
+-        }
+-        let surface = self.layer.wl_surface();
+-        surface.set_buffer_scale(scale as i32);
+-        surface.damage_buffer(0, 0, width as i32, height as i32);
+-        if buffer.attach_to(surface).is_err() {
 +        let size = (width, height, format);
 +        let mut slots = std::mem::take(&mut self.render_slots);
 +        if self.render_size != Some(size) {
@@ -5416,12 +5751,7 @@ index 946a76c..44f5173 100644
 +                pool = replacement;
 +            }
 +            self.render_size = Some(size);
-         }
--        let surface = self.layer.wl_surface();
--        surface.set_buffer_scale(scale as i32);
--        surface.damage_buffer(0, 0, width as i32, height as i32);
--        if buffer.attach_to(surface).is_err() {
--            return;
++        }
 +        let mut index = slots
 +            .iter()
 +            .position(|slot| !slot.buffer.slot().has_active_buffers());
@@ -5436,16 +5766,7 @@ index 946a76c..44f5173 100644
 +                layout_gen: 0,
 +                previous_selected: None,
 +            });
-         }
--        self.layer.commit();
--        self.sync_ime();
--        if self.options.bench_startup && !self.bench_done {
--            self.bench_done = true;
--            eprintln!(
--                "foto: first frame in {:.1} ms",
--                self.started.elapsed().as_secs_f64() * 1000.0
--            );
--            self.quit(0);
++        }
 +        // If a compositor keeps both buffers busy, preserve liveness with a transient full buffer.
 +        // SCTK owns the release bookkeeping; never borrow an active buffer's mmap.
 +        let mut transient = None;
@@ -5458,11 +5779,7 @@ index 946a76c..44f5173 100644
 +                layout_gen: 0,
 +                previous_selected: None,
 +            });
-         }
--    }
--
--    fn paint(&mut self, canvas: &mut Canvas, scale: f32) {
--        let width = (self.width as f32 * scale).max(1.0);
++        }
 +        let partial_eligible = self.partial_list_eligible() && format == wl_shm::Format::Abgr8888;
 +        // Sample time once for all row bands in this frame. Different samples
 +        // at a band boundary would produce a visible seam.
@@ -5534,24 +5851,13 @@ index 946a76c..44f5173 100644
 +        self.render_slots = slots;
 +        if result.is_none() {
 +            tracing::warn!("cannot render or attach buffer");
-+            return;
-+        }
-+        self.sync_ime();
-+        if self.options.bench_startup && !self.bench_done {
-+            self.bench_done = true;
-+            eprintln!(
-+                "foto: first frame in {:.1} ms",
-+                self.started.elapsed().as_secs_f64() * 1000.0
-+            );
-+            self.quit(0);
-+        }
-+    }
-+
-+    fn paint(&mut self, canvas: &mut Canvas, scale: f32) {
-+        let width = (self.width as f32 * scale).max(1.0);
-         let height = (self.height as f32 * scale).max(1.0);
-         let geometry = self.geometry();
-         let font = self.config.font_size * scale;
+             return;
+         }
+-        self.layer.commit();
+         self.sync_ime();
+         if self.options.bench_startup && !self.bench_done {
+             self.bench_done = true;
+@@ -984,8 +1762,10 @@ impl Ui {
          let colors = self.config.colors.clone();
          let radius = self.config.window.radius * scale;
  
@@ -5564,7 +5870,7 @@ index 946a76c..44f5173 100644
              canvas.fill_round_rect_gradient(
                  0.0,
                  0.0,
-@@ -997,6 +1738,7 @@ impl Ui {
+@@ -997,6 +1777,7 @@ impl Ui {
                  self.config.effects.gradient_angle,
              );
          } else {
@@ -5572,7 +5878,7 @@ index 946a76c..44f5173 100644
              canvas.fill_round_rect(0.0, 0.0, width, height, radius, rgba(colors.background));
          }
          let border = self.config.window.border_width * scale;
-@@ -1022,115 +1764,46 @@ impl Ui {
+@@ -1022,115 +1803,50 @@ impl Ui {
              );
          }
  
@@ -5627,7 +5933,11 @@ index 946a76c..44f5173 100644
 +        self.paint_header(canvas, &geometry, font, scale, &colors);
 +
 +        if self.theme_picker() {
-+            let hint = "Enter Apply   Ctrl+I Info   Ctrl+R Sync   Ctrl+D Delete";
++            let hint = if self.pins.is_some() {
++                "Enter Apply  Ctrl+P Pin  Ctrl+I Info  Ctrl+R Sync  Ctrl+D Del"
++            } else {
++                "Enter Apply   Ctrl+I Info   Ctrl+R Sync   Ctrl+D Delete"
++            };
              self.text.draw(
                  canvas,
 -                &placeholder,
@@ -5720,7 +6030,7 @@ index 946a76c..44f5173 100644
                  "Type your answer and press Enter"
              } else if let Some(items) = &self.dmenu {
                  if items.is_empty() {
-@@ -1168,157 +1841,9 @@ impl Ui {
+@@ -1168,157 +1884,9 @@ impl Ui {
              LayoutKind::List => {
                  let visible = geometry.visible_rows().max(1);
                  let end = (self.scroll + visible).min(self.hits.len());
@@ -5880,7 +6190,7 @@ index 946a76c..44f5173 100644
                  }
              }
              LayoutKind::Grid => {
-@@ -1421,34 +1946,488 @@ impl Ui {
+@@ -1421,34 +1989,520 @@ impl Ui {
                          );
                      }
                  }
@@ -6243,6 +6553,38 @@ index 946a76c..44f5173 100644
 +            title_width = (title_width - w).max(0.0);
          }
 -        if let Some(mesg) = &self.options.mesg {
++        if self
++            .pins
++            .as_ref()
++            .is_some_and(|pins| pins.contains(hit.index))
++        {
++            // Small vector pushpin, independent of fonts and highlight offsets.
++            let x = rect.x + rect.w - 14.0 * scale;
++            let y = rect.y + (rect.h - 12.0 * scale) / 2.0;
++            canvas.fill_rect(x, y, 8.0 * scale, 2.0 * scale, match_color);
++            canvas.fill_rect(
++                x + 2.0 * scale,
++                y + 2.0 * scale,
++                4.0 * scale,
++                5.0 * scale,
++                match_color,
++            );
++            canvas.fill_rect(
++                x + 1.0 * scale,
++                y + 7.0 * scale,
++                6.0 * scale,
++                2.0 * scale,
++                match_color,
++            );
++            canvas.fill_rect(
++                x + 3.0 * scale,
++                y + 9.0 * scale,
++                2.0 * scale,
++                3.0 * scale,
++                match_color,
++            );
++            title_width = (title_width - 13.0 * scale).max(0.0);
++        }
 +        let title_y = rect.y + (rect.h - font * 1.25) / 2.0;
 +        if !subtitle.is_empty() && rect.h > font * 2.0 {
 +            let main_y = rect.y + 4.0 * scale;
@@ -6364,7 +6706,7 @@ index 946a76c..44f5173 100644
 +            let lo = lo.max(scroll).min(end);
 +            let hi = hi.saturating_add(1).max(lo).min(end);
 +            damage[1] = (boundary(lo), boundary(hi));
-         }
++        }
 +        for pos in self.scroll..end {
 +            if dirty.is_some_and(|(lo, hi)| pos < lo || pos > hi) {
 +                continue;
@@ -6381,12 +6723,12 @@ index 946a76c..44f5173 100644
 +                self.paint_selection(&mut band, geometry, scale, &colors);
 +            }
 +            self.paint_list_row(&mut band, geometry, pos, font, scale, &colors);
-+        }
+         }
 +        true
      }
  
      fn prioritize_preview(&mut self, size: u32) {
-@@ -1910,14 +2889,14 @@ impl Ui {
+@@ -1910,14 +2964,14 @@ impl Ui {
  
      fn set_fallback_cursor(&mut self, serial: u32) {
          if self.cursor_buffer.is_none() {
@@ -6409,7 +6751,7 @@ index 946a76c..44f5173 100644
              for row in 0..18usize {
                  let run = row / 2 + 2;
                  for column in 0..run.min(12) {
-@@ -2015,11 +2994,205 @@ impl Ui {
+@@ -2015,11 +3069,217 @@ impl Ui {
          None
      }
  
@@ -6423,6 +6765,18 @@ index 946a76c..44f5173 100644
              return;
          }
          let keysym = event.keysym;
++        if self.pins.is_some()
++            && self.modifiers.ctrl
++            && !self.modifiers.alt
++            && !self.modifiers.logo
++            && !self.modifiers.shift
++            && matches!(keysym.raw(), 0x70 | 0x50)
++        {
++            if !repeat {
++                self.toggle_pin();
++            }
++            return;
++        }
 +        // Explicit per-menu action keys precede text editing shortcuts. Never repeat.
 +        if self.dmenu.is_some() || self.prompt_only {
 +            let m = self.modifiers;
@@ -6615,7 +6969,7 @@ index 946a76c..44f5173 100644
  
          if let Some(action) = self.action_for(keysym) {
              if repeat && matches!(action, Action::Close | Action::Accept | Action::Mode) {
-@@ -2037,6 +3210,7 @@ impl Ui {
+@@ -2037,6 +3297,7 @@ impl Ui {
                  Action::PageUp => self.move_selection(-(self.page() as isize)),
                  Action::PageDown => self.move_selection(self.page() as isize),
                  Action::Home => {
@@ -6623,7 +6977,7 @@ index 946a76c..44f5173 100644
                      if self.kind() == LayoutKind::Grid {
                          let previous = self.selection;
                          self.selection = 0;
-@@ -2052,6 +3226,7 @@ impl Ui {
+@@ -2052,6 +3313,7 @@ impl Ui {
                      }
                  }
                  Action::End => {
@@ -6631,7 +6985,7 @@ index 946a76c..44f5173 100644
                      if self.kind() == LayoutKind::Grid {
                          let previous = self.selection;
                          self.selection = self.hits.len().saturating_sub(1);
-@@ -2081,6 +3256,8 @@ impl Ui {
+@@ -2081,6 +3343,8 @@ impl Ui {
                  Action::Output => self.cycle_output(),
                  Action::Paste => self.request_paste(),
                  Action::Clear => {
@@ -6640,7 +6994,7 @@ index 946a76c..44f5173 100644
                      self.query.clear();
                      self.cursor = 0;
                      self.selection = 0;
-@@ -2093,10 +3270,12 @@ impl Ui {
+@@ -2093,10 +3357,12 @@ impl Ui {
                      self.redraw();
                  }
                  Action::CursorHome => {
@@ -6653,7 +7007,7 @@ index 946a76c..44f5173 100644
                      self.cursor = self.query.len();
                      self.redraw();
                  }
-@@ -2158,6 +3337,11 @@ impl Ui {
+@@ -2158,6 +3424,11 @@ impl Ui {
      }
  
      fn cursor_left(&mut self) {
@@ -6665,7 +7019,7 @@ index 946a76c..44f5173 100644
          if self.cursor == 0 {
              return;
          }
-@@ -2169,6 +3353,11 @@ impl Ui {
+@@ -2169,6 +3440,11 @@ impl Ui {
      }
  
      fn cursor_right(&mut self) {
@@ -6677,7 +7031,7 @@ index 946a76c..44f5173 100644
          if self.cursor >= self.query.len() {
              return;
          }
-@@ -2340,7 +3529,15 @@ fn size_for(
+@@ -2340,7 +3616,15 @@ fn size_for(
      } else {
          auto_gap
      };
@@ -6694,7 +7048,7 @@ index 946a76c..44f5173 100644
  
      let (default_width, default_height) = match mode {
          Mode::Apps => (config.window.width, config.window.height),
-@@ -2431,6 +3628,174 @@ fn size_for(
+@@ -2431,6 +3715,174 @@ fn size_for(
      }
  }
  
@@ -6869,9 +7223,11 @@ index 946a76c..44f5173 100644
  struct Ui {
      qh: QueueHandle<Ui>,
      loop_handle: LoopHandle<'static, Ui>,
-@@ -2440,11 +3805,18 @@ struct Ui {
+@@ -2439,12 +3891,20 @@ struct Ui {
+     options: Options,
      mode: Mode,
      dmenu: Option<Vec<String>>,
++    pins: Option<Box<crate::pins::Pins>>,
      prompt_only: bool,
 +    suggest_state: crate::suggestions::State,
 +    suggest_timer: Option<(RegistrationToken, Instant)>,
@@ -6888,7 +7244,7 @@ index 946a76c..44f5173 100644
      selection: usize,
      scroll: usize,
      usage: Usage,
-@@ -2468,7 +3840,14 @@ struct Ui {
+@@ -2468,7 +3928,14 @@ struct Ui {
      last_ime: Option<(String, usize)>,
      ime_enabled: bool,
      shm: Shm,
@@ -6904,7 +7260,7 @@ index 946a76c..44f5173 100644
      layer: LayerSurface,
      seats: SeatState,
      outputs: OutputState,
-@@ -2494,6 +3873,7 @@ struct Ui {
+@@ -2494,6 +3961,7 @@ struct Ui {
      closing: bool,
      pending_exit: Option<i32>,
      selection_anim: Option<(f32, f32, Instant)>,
@@ -6912,7 +7268,7 @@ index 946a76c..44f5173 100644
      last_resize: Option<(u32, u32)>,
      last_click: Option<(Instant, usize)>,
      text: TextRenderer,
-@@ -2535,9 +3915,31 @@ impl CompositorHandler for Ui {
+@@ -2535,9 +4003,31 @@ impl CompositorHandler for Ui {
          &mut self,
          _conn: &Connection,
          _qh: &QueueHandle<Self>,
@@ -6945,7 +7301,7 @@ index 946a76c..44f5173 100644
      }
  
      fn surface_enter(
-@@ -2597,6 +3999,8 @@ impl LayerShellHandler for Ui {
+@@ -2597,6 +4087,8 @@ impl LayerShellHandler for Ui {
          _serial: u32,
      ) {
          let desired = self.desired_size();
@@ -6954,7 +7310,7 @@ index 946a76c..44f5173 100644
          self.width = if configure.new_size.0 > 0 {
              configure.new_size.0
          } else {
-@@ -2613,6 +4017,16 @@ impl LayerShellHandler for Ui {
+@@ -2613,6 +4105,16 @@ impl LayerShellHandler for Ui {
          self.configured = true;
          self.ensure_visible();
          self.apply_auto_height();
@@ -6971,7 +7327,7 @@ index 946a76c..44f5173 100644
          if !self.fade_started {
              self.fade_started = true;
              self.start_fade();
-@@ -2796,7 +4210,7 @@ impl PointerHandler for Ui {
+@@ -2796,7 +4298,7 @@ impl PointerHandler for Ui {
          _pointer: &wl_pointer::WlPointer,
          events: &[PointerEvent],
      ) {
@@ -6980,7 +7336,7 @@ index 946a76c..44f5173 100644
              return;
          }
          for event in events {
-@@ -2824,9 +4238,12 @@ impl PointerHandler for Ui {
+@@ -2824,9 +4326,12 @@ impl PointerHandler for Ui {
                          };
                          self.last_click = Some((now, index));
                          let previous = self.selection;

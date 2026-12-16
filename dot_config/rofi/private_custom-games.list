@@ -1,2 +1,5 @@
 RoboCop: Rogue City|nonsteam-run --mangohud --lsfg 3x --appid 1681430 --prefix robocopunfinishedbusiness /mnt/Games/NonSteamGames/RoboCop\ Rogue\ City\ -\ Unfinished\ Business/RoboCopUnfinishedBusiness.exe
 Far Cry 3|nonsteam-run --mangohud --lsfg 2x --appid 220240 --prefix far-cry-3 /mnt/Games/NonSteamGames/Far\ Cry\ 3/bin/farcry3_d3d11.exe
+Grand Theft Auto VI|vodka-linux "/mnt/Games/NonSteamGames/Grand Theft Auto VI/game/game_scarlett_master.exe"
+Medal of Honor|nonsteam-run --mangohud --lsfg 2x --appid 47790 --prefix medal-of-honor /mnt/Games/NonSteamGames/Medal\ of\ Honor/Binaries/moh.exe
+Far Cry 5|nonsteam-run --mangohud --lsfg 2x --appid 552520 --prefix far-cry-5 /mnt/Games/NonSteamGames/Far\ Cry\ 5/bin/FarCry5.exe

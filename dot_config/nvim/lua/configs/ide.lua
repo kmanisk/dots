@@ -411,7 +411,9 @@ function M.view_image(target_path)
         return
     end
 
-    if fn.executable("imv") == 1 then
+    if fn.executable("imv-dir") == 1 then
+        fn.jobstart({ "imv-dir", target_path }, { detach = true })
+    elseif fn.executable("imv") == 1 then
         fn.jobstart({ "imv", target_path }, { detach = true })
     elseif fn.executable("chafa") == 1 then
         vim.cmd("split | terminal chafa " .. fn.fnameescape(target_path))

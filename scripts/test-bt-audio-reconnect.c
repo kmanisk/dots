@@ -22,12 +22,12 @@ int main(void) {
     assert(!audio_outgoing_allowed(true,false));
     assert(!audio_outgoing_allowed(false,true));
     assert(!audio_outgoing_allowed(true,true));
-    static const unsigned expected[]={2,4,8,15,30,60,60,60};
+    static const unsigned expected[]={2,4,8,15,30,60,120,300,300};
     for(unsigned i=0;i<sizeof(expected)/sizeof(expected[0]);i++) {
         assert(audio_retry_delay(i,false)==expected[i]);
         assert(audio_retry_delay(i,true)==60);
     }
-    assert(audio_retry_delay(UINT32_MAX,false)==60);
+    assert(audio_retry_delay(UINT32_MAX,false)==300);
 
     for (int i=0;i<7;i++) {
         AudioDevice d=valid;
@@ -56,5 +56,12 @@ int main(void) {
     assert(audio_selection(&a,dev,2)==0);assert(!dev[0].selected&&!dev[1].selected);
     assert(unlink(a.selection)==0);
     assert(audio_selection(&a,dev,2)==0);assert(dev[0].selected&&dev[1].selected);
+    AudioReconnect idle={.suspended=true};
+    assert(audio_schedule(&idle,1)==0 && !idle.timer);
+    bool keyboard_busy=true;
+    AudioReconnect waiting={.keyboard_busy=&keyboard_busy};
+    assert(audio_tick(NULL,0,&waiting)==0 && !waiting.call);
+    idle.suspended=false;idle.owner_absent=true;
+    assert(audio_schedule(&idle,1)==0 && !idle.timer);
     puts("PASS: eligibility exclusions, UUID discrimination, selection/empty/missing policy");
 }

@@ -2,6 +2,7 @@
 #include <systemd/sd-bus.h>
 #include <systemd/sd-event.h>
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -13,13 +14,14 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/ioctl.h>
+#include <linux/input.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "bt-audio-reconnect.h"
 
-#define DEFAULT_KEYBOARD_PATH "/org/bluez/hci0/dev_6C_3A_B3_21_55_D5"
-#define CONNECT_TIMEOUT_USEC (15ULL * 1000000ULL)
+#define CONNECT_TIMEOUT_USEC (90ULL * 1000000ULL)
 #define MAX_LOG_SIZE (64 * 1024)
 #define USEC_PER_SEC 1000000ULL
 
@@ -35,14 +37,20 @@ typedef struct App {
     sd_bus_slot *bluez_owner_slot;
     sd_bus_slot *connect_slot;
     sd_bus_slot *xremap_slot;
+    sd_bus_slot *request_slot;
     sd_event_source *reconnect_timer;
     sd_event_source *ensure_timer;
     sd_event_source *connect_timer;
+    sd_event_source *input_watch;
     unsigned retry_interval;
     unsigned xremap_checks;
+    bool xremap_recovery_attempted;
+    bool xremap_missing_reported;
     bool connecting;
+    bool sleeping, bluez_absent, keyboard_powered, keyboard_resolved;
     bool offline_reported;
     char keyboard_path[256];
+    char last_keyboard_attempt[256];
     char log_path[4096];
     char last_property_error[256];
     char last_connect_error[256];
@@ -55,6 +63,7 @@ static int connect_once(App *app);
 static int schedule_reconnect(App *app, unsigned delay_sec);
 static int schedule_connect(App *app, unsigned delay_sec);
 static int schedule_ensure_xremap(App *app, unsigned delay_sec);
+static void retry_after_attempt(App *app, int result);
 
 static void app_log(App *app, const char *fmt, ...) {
     char msg[2048];
@@ -108,101 +117,87 @@ static void report_connect_error(App *app, const char *detail) {
     app_log(app, "Connection retry issue: %s", detail);
 }
 
-static bool discover_keyboard_path(App *app) {
-    if (!app->system_bus)
-        return false;
-
-    sd_bus_message *m = NULL;
-    sd_bus_error err = SD_BUS_ERROR_NULL;
-    int r = sd_bus_call_method(
-        app->system_bus,
-        "org.bluez",
-        "/",
-        "org.freedesktop.DBus.ObjectManager",
-        "GetManagedObjects",
-        &err,
-        &m,
-        "");
-    if (r < 0) {
-        sd_bus_error_free(&err);
-        return false;
-    }
-
-    bool found = false;
-    char found_path[sizeof(app->keyboard_path)] = {0};
-
-    r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{oa{sa{sv}}}");
-    while (r >= 0) {
-        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "oa{sa{sv}}");
-        if (r <= 0) break;
-
-        const char *obj_path = NULL;
-        r = sd_bus_message_read(m, "o", &obj_path);
-        if (r < 0) {
-            sd_bus_message_exit_container(m);
-            break;
-        }
-
-        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sa{sv}}");
-        while (r >= 0) {
-            r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sa{sv}");
-            if (r <= 0) break;
-
-            const char *iface = NULL;
-            r = sd_bus_message_read(m, "s", &iface);
-            if (r >= 0 && iface && strcmp(iface, "org.bluez.Device1") == 0) {
-                r = sd_bus_message_enter_container(m, SD_BUS_TYPE_ARRAY, "{sv}");
-                while (r >= 0) {
-                    r = sd_bus_message_enter_container(m, SD_BUS_TYPE_DICT_ENTRY, "sv");
-                    if (r <= 0) break;
-
-                    const char *prop = NULL;
-                    r = sd_bus_message_read(m, "s", &prop);
-                    if (r >= 0 && prop && (strcmp(prop, "Name") == 0 || strcmp(prop, "Alias") == 0)) {
-                        const char *name = NULL;
-                        r = sd_bus_message_enter_container(m, SD_BUS_TYPE_VARIANT, "s");
-                        if (r >= 0) {
-                            r = sd_bus_message_read(m, "s", &name);
-                            if (r >= 0 && name && strstr(name, "Katana")) {
-                                bool is_preferred = strcmp(obj_path, DEFAULT_KEYBOARD_PATH) == 0;
-                                if (is_preferred || !found) {
-                                    snprintf(found_path, sizeof(found_path), "%s", obj_path);
-                                    found = true;
-                                }
-                            }
-                            sd_bus_message_exit_container(m);
-                        }
-                    } else {
-                        sd_bus_message_skip(m, "v");
-                    }
-                    sd_bus_message_exit_container(m);
-                }
-                sd_bus_message_exit_container(m);
-            } else {
-                sd_bus_message_skip(m, "a{sv}");
-            }
-            sd_bus_message_exit_container(m);
-        }
-        sd_bus_message_exit_container(m);
-        sd_bus_message_exit_container(m);
-    }
-
-    sd_bus_message_unref(m);
-    sd_bus_error_free(&err);
-
-    if (found) {
-        if (strcmp(app->keyboard_path, found_path) != 0) {
-            snprintf(app->keyboard_path, sizeof(app->keyboard_path), "%s", found_path);
-            app_log(app, "Discovered Katana keyboard D-Bus path: %s", app->keyboard_path);
-        }
-        return true;
-    }
-
-    if (!app->keyboard_path[0]) {
-        snprintf(app->keyboard_path, sizeof(app->keyboard_path), "%s", DEFAULT_KEYBOARD_PATH);
-        app_log(app, "Katana not found in BlueZ objects; using default path: %s", app->keyboard_path);
+/* Match the family, not an individual K1/K2/K3 profile, alias or MAC.
+ * Require a complete name token as well as trusted paired HID capability. */
+static bool katana_name(const char *name) {
+    const char *p=name;
+    while((p=strcasestr(p,"Katana"))) {
+        if((p==name||!isalnum((unsigned char)p[-1])) &&
+           !isalnum((unsigned char)p[6]))return true;
+        p+=6;
     }
     return false;
+}
+
+static bool keyboard_eligible(const AudioDevice *d) {
+    return d->paired && d->trusted && !d->blocked && d->hid && !d->audio &&
+           (katana_name(d->name) || katana_name(d->device_name));
+}
+
+/* Keep an already connected profile. For offline profiles, traverse the
+ * stable object-path order after the last attempted profile, wrapping once.
+ * No fixed address or profile number, no parallel connection attempts. */
+static bool keyboard_preferred(const AudioDevice *d,const AudioDevice *best,const char *cursor) {
+    if(!best->path[0])return true;
+    if(d->powered!=best->powered)return d->powered;
+    if(d->connected!=best->connected)return d->connected;
+    if(d->connected && d->resolved!=best->resolved)return d->resolved;
+    if(!d->connected && cursor[0]) {
+        bool after=strcmp(d->path,cursor)>0;
+        bool best_after=strcmp(best->path,cursor)>0;
+        if(after!=best_after)return after;
+    }
+    return strcmp(d->path,best->path)<0;
+}
+
+static bool discover_keyboard_path(App *app) {
+    if (!app->system_bus || app->bluez_absent) return false;
+    /* A pending Connect reply belongs to this exact object. */
+    if(app->connecting)return app->keyboard_path[0]!=0;
+    sd_bus_message *req=NULL,*m=NULL;
+    int r=sd_bus_message_new_method_call(app->system_bus,&req,"org.bluez","/",
+        "org.freedesktop.DBus.ObjectManager","GetManagedObjects");
+    if(r>=0)r=sd_bus_call(app->system_bus,req,USEC_PER_SEC,NULL,&m);
+    sd_bus_message_unref(req);
+    AudioDevice best={0};
+    if(r<0)goto done;
+    if((r=sd_bus_message_enter_container(m,'a',"{oa{sa{sv}}}"))<=0){r=-EBADMSG;goto done;}
+    while((r=sd_bus_message_enter_container(m,'e',"oa{sa{sv}}"))>0) {
+        const char *path=NULL;
+        if((r=sd_bus_message_read(m,"o",&path))<0)goto done;
+        if((r=sd_bus_message_enter_container(m,'a',"{sa{sv}}"))<=0){r=-EBADMSG;goto done;}
+        while((r=sd_bus_message_enter_container(m,'e',"sa{sv}"))>0) {
+            const char *iface=NULL;
+            if((r=sd_bus_message_read(m,"s",&iface))<0)goto done;
+            if(!strcmp(iface,"org.bluez.Device1")) {
+                AudioDevice d={0};
+                snprintf(d.path,sizeof d.path,"%s",path);
+                if((r=audio_props(m,&d))<0)goto done;
+                if(keyboard_eligible(&d)) {
+                    int powered=0;
+                    if(d.adapter[0]&&sd_bus_get_property_trivial(app->system_bus,"org.bluez",d.adapter,
+                       "org.bluez.Adapter1","Powered",NULL,'b',&powered)>=0)d.powered=!!powered;
+                    if(keyboard_preferred(&d,&best,app->last_keyboard_attempt))best=d;
+                }
+            } else if((r=sd_bus_message_skip(m,"a{sv}"))<0)goto done;
+            if((r=sd_bus_message_exit_container(m))<0)goto done;
+        }
+        if(r<0||(r=sd_bus_message_exit_container(m))<0||
+           (r=sd_bus_message_exit_container(m))<0)goto done;
+    }
+done:
+    sd_bus_message_unref(m);
+    if(r<0||!best.path[0]) {
+        app->keyboard_path[0]=0;
+        app->keyboard_powered=false;app->keyboard_resolved=false;
+        return false;
+    }
+    if(strcmp(app->keyboard_path,best.path)) {
+        snprintf(app->keyboard_path,sizeof app->keyboard_path,"%s",best.path);
+        app_log(app,"Discovered eligible Katana keyboard: %s",app->keyboard_path);
+    }
+    app->keyboard_powered=best.powered;app->keyboard_resolved=best.resolved;
+    return true;
 }
 
 static bool read_line(const char *path, char *buf, size_t size) {
@@ -215,6 +210,39 @@ static bool read_line(const char *path, char *buf, size_t size) {
         return false;
     buf[strcspn(buf, "\r\n")] = 0;
     return true;
+}
+
+/* BlueZ Connected alone is not proof that a usable HID keyboard exists.
+ * Use the same sysfs identity for discovery and FD attachment checks. */
+static bool katana_event(const char *event_name) {
+    char path[512], name[256], bus[32];
+    if (strncmp(event_name, "event", 5) != 0)
+        return false;
+    snprintf(path, sizeof path, "/sys/class/input/%s/device/name", event_name);
+    if (!read_line(path, name, sizeof name) || !katana_name(name))
+        return false;
+    snprintf(path, sizeof path, "/sys/class/input/%s/device/id/bustype", event_name);
+    if (!read_line(path, bus, sizeof bus) || strcmp(bus, "0005") != 0)
+        return false;
+    snprintf(path, sizeof path, "/dev/input/%s", event_name);
+    int fd=open(path,O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+    if(fd<0)return false;
+    unsigned char keys[(KEY_MAX+8)/8]={0};
+    int n=ioctl(fd,EVIOCGBIT(EV_KEY,sizeof keys),keys);
+    close(fd);
+    return n>KEY_CAPSLOCK/8 && (keys[KEY_A/8]&(1U<<(KEY_A%8))) &&
+           (keys[KEY_CAPSLOCK/8]&(1U<<(KEY_CAPSLOCK%8)));
+}
+
+static bool katana_event_present(void) {
+    DIR *dir = opendir("/sys/class/input");
+    if (!dir) return false;
+    bool present = false;
+    struct dirent *ent;
+    while (!present && (ent = readdir(dir)) != NULL)
+        present = katana_event(ent->d_name);
+    closedir(dir);
+    return present;
 }
 
 static bool xremap_pid_attached(long pid) {
@@ -257,10 +285,7 @@ static bool xremap_pid_attached(long pid) {
             continue;
         event_name++;
 
-        char name_path[512];
-        char device_name[256];
-        snprintf(name_path, sizeof name_path, "/sys/class/input/%s/device/name", event_name);
-        if (read_line(name_path, device_name, sizeof device_name) && strstr(device_name, "Katana S K"))
+        if (katana_event(event_name))
             attached = true;
     }
     closedir(fds);
@@ -291,8 +316,9 @@ static bool is_xremap_attached(App *app) {
 }
 
 static int is_connected(App *app, bool *connected) {
-    if (!app->keyboard_path[0])
-        discover_keyboard_path(app);
+    if (app->bluez_absent || (!app->keyboard_path[0] && !discover_keyboard_path(app))) {
+        *connected=false;return -ENODEV;
+    }
 
     int value = 0;
     sd_bus_error error = SD_BUS_ERROR_NULL;
@@ -388,39 +414,71 @@ static void restart_xremap(App *app) {
     }
 }
 
+enum XremapRecovery { RECOVERY_ABSENT, RECOVERY_ATTACHED, RECOVERY_GRACE,
+                      RECOVERY_ONCE, RECOVERY_BACKOFF };
+
+/* At most one fallback restart per observed readable HID presence epoch.
+ * A missing keyboard must never restart the remapper for other keyboards. */
+static enum XremapRecovery recovery_decision(App *app, bool present, bool attached) {
+    if (!present) {
+        app->xremap_checks = 0;
+        app->xremap_recovery_attempted = false;
+        return RECOVERY_ABSENT;
+    }
+    if (attached) {
+        app->xremap_checks = 0;
+        return RECOVERY_ATTACHED;
+    }
+    if (app->xremap_recovery_attempted)
+        return RECOVERY_BACKOFF;
+    if (app->xremap_checks++ == 0)
+        return RECOVERY_GRACE;
+    app->xremap_recovery_attempted = true;
+    return RECOVERY_ONCE;
+}
+
 static void ensure_xremap(App *app) {
+    if(app->sleeping||app->bluez_absent)return;
     bool connected = false;
     if (is_connected(app, &connected) < 0 || !connected) {
-        app->xremap_checks = 0;
+        recovery_decision(app, false, false);
+        app->xremap_missing_reported = false;
+        if(!app->connecting&&!app->reconnect_timer)schedule_reconnect(app,2);
         return;
     }
 
-    if (is_xremap_attached(app)) {
-        if (app->xremap_checks > 0)
+    bool present = katana_event_present();
+    int resolved=0;
+    app->keyboard_resolved=sd_bus_get_property_trivial(app->system_bus,"org.bluez",app->keyboard_path,
+        "org.bluez.Device1","ServicesResolved",NULL,'b',&resolved)>=0 && resolved;
+    bool attached = present && is_xremap_attached(app);
+    switch (recovery_decision(app, present, attached)) {
+    case RECOVERY_ABSENT:
+        if (!app->xremap_missing_reported)
+            app_log(app, "Katana link up, services %s, no readable HID evdev; leaving xremap running.",
+                    app->keyboard_resolved?"resolved":"unresolved");
+        app->xremap_missing_reported = true;
+        schedule_ensure_xremap(app, 30);
+        return;
+    case RECOVERY_ATTACHED:
+        if (app->xremap_missing_reported)
             app_log(app, "Katana verified attached to xremap.");
-        app->xremap_checks = 0;
-        // Periodic background health check every 30s while Katana is connected
+        app->xremap_missing_reported = false;
+        schedule_ensure_xremap(app, 30);
+        return;
+    case RECOVERY_GRACE:
+        app->xremap_missing_reported = false;
+        schedule_ensure_xremap(app, 3);
+        return;
+    case RECOVERY_ONCE:
+        app_log(app, "Katana keyboard evdev present but not attached; requesting one xremap recovery.");
+        restart_xremap(app);
+        schedule_ensure_xremap(app, 30);
+        return;
+    case RECOVERY_BACKOFF:
         schedule_ensure_xremap(app, 30);
         return;
     }
-
-    // Give xremap --watch=device time to attach before restarting it.
-    if (app->xremap_checks == 0) {
-        app->xremap_checks = 1;
-        schedule_ensure_xremap(app, 2);
-        return;
-    }
-
-    if (app->xremap_checks <= 5) {
-        app_log(app, "Katana connected but xremap not attached (attempt %u/5). Restarting xremap...", app->xremap_checks);
-        app->xremap_checks++;
-        restart_xremap(app);
-        return;
-    }
-
-    app_log(app, "Katana connected but xremap not attached after 5 attempts; backing off for 30s.");
-    app->xremap_checks = 0;
-    schedule_ensure_xremap(app, 30);
 }
 
 static void cancel_timer(sd_event_source **source) {
@@ -450,14 +508,14 @@ static int connect_timer_cb(sd_event_source *s, uint64_t usec, void *userdata) {
         app->connect_timer = NULL;
     sd_event_source_unref(s);
     // A failed resume, unlock or BlueZ-restart attempt must not be one-shot.
-    if (connect_once(app) <= 0)
-        schedule_reconnect(app, 5);
+    retry_after_attempt(app,connect_once(app));
     return 0;
 }
 
 static int schedule_timer(App *app, sd_event_source **slot, unsigned delay_sec,
                           sd_event_time_handler_t callback) {
     cancel_timer(slot);
+    if(app->sleeping||app->bluez_absent)return 0;
     int r = sd_event_add_time_relative(
         app->event,
         slot,
@@ -483,10 +541,13 @@ static int on_connect_reply(sd_bus_message *m, void *userdata, sd_bus_error *ret
     App *app = userdata;
     app->connecting = false;
     app->connect_slot = sd_bus_slot_unref(app->connect_slot);
+    audio_schedule(&app->audio,200000);
+    if(app->sleeping||app->bluez_absent)return 0;
 
     if (ret_error && sd_bus_error_is_set(ret_error)) {
         const char *detail = ret_error->message ? ret_error->message : ret_error->name;
         report_connect_error(app, detail);
+        retry_after_attempt(app,-EIO);
         return 0;
     }
 
@@ -499,23 +560,27 @@ static int on_connect_reply(sd_bus_message *m, void *userdata, sd_bus_error *ret
             schedule_ensure_xremap(app, 1);
         } else {
             report_connect_error(app, message);
+            retry_after_attempt(app,-EIO);
         }
         return 0;
     }
 
     cancel_reconnect(app);
     app->last_connect_error[0] = 0;
+    app_log(app,"Katana Connect returned success; verifying HID.");
     schedule_ensure_xremap(app, 1);
     return 0;
 }
 
 static int connect_once(App *app) {
     bool connected = false;
-    if (app->connecting)
-        return 0;
-
-    if (!app->keyboard_path[0])
-        discover_keyboard_path(app);
+    if(app->sleeping||app->bluez_absent)return 1;
+    if (app->connecting || app->audio.call)return 0;
+    if (!discover_keyboard_path(app) || !app->keyboard_powered) {
+        /* No eligible pairing or powered adapter: await object/power events;
+         * a slow rescan also covers a missed signal. */
+        return -ENODEV;
+    }
 
     int status = is_connected(app, &connected);
     if (status < 0) return status;
@@ -526,6 +591,8 @@ static int connect_once(App *app) {
     }
 
     app->connecting = true;
+    snprintf(app->last_keyboard_attempt,sizeof app->last_keyboard_attempt,"%s",app->keyboard_path);
+    app_log(app,"Katana Connect submitted (single owner): %s",app->keyboard_path);
 
     sd_bus_message *call = NULL;
     int r = sd_bus_message_new_method_call(
@@ -559,31 +626,34 @@ fail_no_message:
     return r;
 }
 
-static int reconnect_timer_cb(sd_event_source *s, uint64_t usec, void *userdata) {
-    (void)usec;
-    App *app = userdata;
-    if (app->reconnect_timer == s)
-        app->reconnect_timer = NULL;
-    sd_event_source_unref(s);
-
-    if (connect_once(app) > 0)
-        return 0;
-
-    if (app->retry_interval < 5)
-        app->retry_interval = 5;
-    else if (app->retry_interval < 10)
-        app->retry_interval = 10;
-    else if (app->retry_interval < 30)
-        app->retry_interval = 30;
-    else
-        app->retry_interval = 60;
-
-    if (app->retry_interval == 60 && !app->offline_reported) {
-        app->offline_reported = true;
-        app_log(app, "Katana still offline; continuing retries once per minute.");
+/* A queued or pending operation is not a failed attempt. Backoff is advanced
+ * only after the method actually returns an error (or submission fails). */
+static unsigned next_keyboard_delay(unsigned current) {
+    if(current<5)return 5;
+    if(current<10)return 10;
+    if(current<30)return 30;
+    return 60;
+}
+static void retry_after_attempt(App *app,int result) {
+    if(result>0||app->sleeping||app->bluez_absent||app->connecting)return;
+    if(app->audio.call){schedule_reconnect(app,5);return;}
+    if(result==-ENODEV){schedule_reconnect(app,60);return;}
+    if(result==0){schedule_reconnect(app,5);return;}
+    unsigned delay=app->retry_interval;
+    app->retry_interval=next_keyboard_delay(delay);
+    if(delay==60&&!app->offline_reported){
+        app->offline_reported=true;
+        app_log(app,"Katana connection attempts failed; retrying after completed calls.");
     }
+    schedule_reconnect(app,delay);
+}
 
-    schedule_reconnect(app, app->retry_interval);
+static int reconnect_timer_cb(sd_event_source *source,uint64_t usec,void *userdata) {
+    (void)usec;
+    App *app=userdata;
+    if(app->reconnect_timer==source)app->reconnect_timer=NULL;
+    sd_event_source_unref(source);
+    retry_after_attempt(app,connect_once(app));
     return 0;
 }
 
@@ -637,52 +707,83 @@ static bool is_adapter_path(const char *path) {
     return strncmp(path, prefix, n) == 0 && path[n] && strchr(path + n, '/') == NULL;
 }
 
+enum KeyboardChange { KC_CONNECTED=1, KC_POLICY=2, KC_RESOLVED=4 };
+static unsigned keyboard_change_flag(const char *key) {
+    if(!strcmp(key,"Connected"))return KC_CONNECTED;
+    if(!strcmp(key,"ServicesResolved"))return KC_RESOLVED;
+    if(!strcmp(key,"Paired")||!strcmp(key,"Trusted")||!strcmp(key,"Blocked")||
+       !strcmp(key,"UUIDs")||!strcmp(key,"Name")||!strcmp(key,"Alias"))return KC_POLICY;
+    return 0;
+}
+static unsigned keyboard_changes(sd_bus_message *m) {
+    unsigned flags=0;
+    if(sd_bus_message_enter_container(m,'a',"{sv}")<=0)return 0;
+    while(sd_bus_message_enter_container(m,'e',"sv")>0) {
+        const char *key=NULL;
+        if(sd_bus_message_read(m,"s",&key)<=0)return 0;
+        flags|=keyboard_change_flag(key);
+        if(sd_bus_message_skip(m,"v")<0||sd_bus_message_exit_container(m)<0)return 0;
+    }
+    if(sd_bus_message_exit_container(m)>=0&&sd_bus_message_enter_container(m,'a',"s")>0) {
+        const char *key=NULL;
+        while(sd_bus_message_read(m,"s",&key)>0)flags|=keyboard_change_flag(key);
+    }
+    return flags;
+}
 static int on_properties_changed(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
     (void)ret_error;
-    App *app = userdata;
-    const char *path = sd_bus_message_get_path(m);
-    const char *interface = NULL;
-    int r = sd_bus_message_read(m, "s", &interface);
-    if (r < 0 || !interface || !path)
-        return 0;
-
-    bool found = false;
-    bool value = false;
-
-    if (app->keyboard_path[0] && strcmp(path, app->keyboard_path) == 0 && strcmp(interface, "org.bluez.Device1") == 0) {
-        if (read_changed_bool(m, "Connected", &found, &value) < 0 || !found)
+    App *app=userdata;
+    if(app->sleeping||app->bluez_absent)return 0;
+    const char *path=sd_bus_message_get_path(m),*interface=NULL;
+    if(sd_bus_message_read(m,"s",&interface)<=0||!path||!interface)return 0;
+    if(!strcmp(interface,"org.bluez.Device1")) {
+        unsigned flags=keyboard_changes(m);
+        bool target=app->keyboard_path[0]&&!strcmp(path,app->keyboard_path);
+        if(!target) {
+            if(!app->connecting) {
+                if(flags&KC_POLICY)schedule_connect(app,1);
+                else if(flags&KC_CONNECTED) {
+                    bool connected=false;
+                    if(discover_keyboard_path(app)&&is_connected(app,&connected)>=0&&connected)
+                        schedule_connect(app,1);
+                }
+            }
             return 0;
-
-        if (value) {
-            app->connecting = false;
-            app->connect_slot = sd_bus_slot_unref(app->connect_slot);
-            cancel_reconnect(app);
-            cancel_timer(&app->connect_timer);
-            app->offline_reported = false;
-            app->last_connect_error[0] = 0;
-            app->xremap_checks = 0;
-            app_log(app, "Katana connected (Fn+X).");
-            schedule_ensure_xremap(app, 1);
-        } else {
-            app->xremap_checks = 0;
-            cancel_timer(&app->ensure_timer);
-            app_log(app, "Katana disconnected; waiting for Fn+X wake/return.");
-            schedule_reconnect(app, 2);
         }
-    } else if (is_adapter_path(path) && strcmp(interface, "org.bluez.Adapter1") == 0) {
-        if (read_changed_bool(m, "Powered", &found, &value) < 0 || !found || !value)
+        if(flags&KC_POLICY) {
+            if(!app->connecting)schedule_connect(app,1);
             return 0;
-        app_log(app, "Bluetooth adapter powered ON. Triggering initial connect...");
-        cancel_reconnect(app);
-        schedule_connect(app, 1);
+        }
+        if(flags&KC_CONNECTED) {
+            bool connected=false;
+            if(is_connected(app,&connected)<0){schedule_reconnect(app,60);return 0;}
+            if(connected) {
+                /* Keep an outstanding Connect slot until its method reply:
+                 * Connected can precede completion of the controller operation. */
+                cancel_reconnect(app);cancel_timer(&app->connect_timer);
+                app->offline_reported=false;app->last_connect_error[0]=0;
+                app_log(app,"Katana link connected.");
+                schedule_ensure_xremap(app,1);
+            } else {
+                recovery_decision(app,false,false);app->xremap_missing_reported=false;
+                cancel_timer(&app->ensure_timer);
+                app_log(app,"Katana disconnected; waiting for wake/return.");
+                schedule_reconnect(app,2);
+            }
+        } else if(flags&KC_RESOLVED) schedule_ensure_xremap(app,1);
+    } else if(is_adapter_path(path)&&!strcmp(interface,"org.bluez.Adapter1")) {
+        bool found=false,value=false;
+        if(read_changed_bool(m,"Powered",&found,&value)<0||!found)return 0;
+        cancel_reconnect(app);cancel_timer(&app->connect_timer);cancel_timer(&app->ensure_timer);
+        if(value)schedule_connect(app,1);else schedule_reconnect(app,60);
     }
-
     return 0;
 }
 
 static int on_interfaces_added(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
     (void)ret_error;
     App *app = userdata;
+    if(app->sleeping||app->bluez_absent)return 0;
     const char *path = NULL;
     if (sd_bus_message_read(m, "o", &path) < 0 || !path)
         return 0;
@@ -703,7 +804,7 @@ static int on_interfaces_added(sd_bus_message *m, void *userdata, sd_bus_error *
     }
 
     if (discover_keyboard_path(app) && strcmp(path, app->keyboard_path) == 0) {
-        app_log(app, "New Katana S K2 interface discovered and registered on D-Bus: %s", path);
+        app_log(app, "New Katana keyboard interface discovered and registered on D-Bus: %s", path);
         cancel_reconnect(app);
         schedule_connect(app, 1);
     }
@@ -714,8 +815,13 @@ static int on_prepare_for_sleep(sd_bus_message *m, void *userdata, sd_bus_error 
     (void)ret_error;
     App *app = userdata;
     int sleeping = 0;
-    if (sd_bus_message_read(m, "b", &sleeping) < 0 || sleeping)
+    if (sd_bus_message_read(m, "b", &sleeping) < 0)return 0;
+    app->sleeping=!!sleeping;
+    audio_sleep(&app->audio,app->sleeping);
+    if(sleeping){
+        cancel_reconnect(app);cancel_timer(&app->connect_timer);cancel_timer(&app->ensure_timer);
         return 0;
+    }
 
     app_log(app, "System resumed from sleep. Triggering Katana connect in 1s...");
     cancel_reconnect(app);
@@ -744,9 +850,13 @@ static int on_bluez_owner_changed(sd_bus_message *m, void *userdata, sd_bus_erro
 
     app->connect_slot = sd_bus_slot_unref(app->connect_slot);
     app->connecting = false;
+    app->bluez_absent=!new_owner||!*new_owner;
+    cancel_timer(&app->ensure_timer);
+    recovery_decision(app,false,false);
     cancel_reconnect(app);
     cancel_timer(&app->connect_timer);
     app->keyboard_path[0] = 0;
+    app->last_keyboard_attempt[0] = 0;
     app->last_property_error[0] = 0;
     app->last_connect_error[0] = 0;
 
@@ -760,6 +870,24 @@ static int on_bluez_owner_changed(sd_bus_message *m, void *userdata, sd_bus_erro
     schedule_connect(app, 1);
     return 0;
 }
+
+static int request_keyboard_connect(sd_bus_message *m,void *userdata,sd_bus_error *error) {
+    (void)error;
+    App *app=userdata;
+    const char *status="queued";
+    if(app->connecting)status="already connecting";
+    else if(app->sleeping||app->bluez_absent)status="waiting for Bluetooth";
+    else {
+        cancel_reconnect(app);
+        schedule_connect(app,0);
+    }
+    return sd_bus_reply_method_return(m,"s",status);
+}
+static const sd_bus_vtable keyboard_request_vtable[] = {
+    SD_BUS_VTABLE_START(0),
+    SD_BUS_METHOD("RequestKeyboardConnect","","s",request_keyboard_connect,0),
+    SD_BUS_VTABLE_END
+};
 
 static int setup_log_path(App *app) {
     const char *home = getenv("HOME");
@@ -779,11 +907,22 @@ static int setup_log_path(App *app) {
     return 0;
 }
 
+static int on_input_change(sd_event_source *source,const struct inotify_event *ev,void *userdata) {
+    (void)source;
+    App *app=userdata;
+    if(!app->sleeping&&!app->bluez_absent&&ev->len&&!strncmp(ev->name,"event",5))
+        schedule_ensure_xremap(app,1);
+    return 0;
+}
+
 static int setup_buses(App *app) {
     int r = sd_event_default(&app->event);
     if (r < 0)
         return r;
 
+    r=sd_event_add_inotify(app->event,&app->input_watch,"/dev/input",
+        IN_CREATE|IN_DELETE|IN_MOVED_TO|IN_MOVED_FROM,on_input_change,app);
+    if(r<0)app_log(app,"Input hotplug watch unavailable; retaining timed checks.");
     r = sd_bus_open_system(&app->system_bus);
     if (r < 0)
         return r;
@@ -850,6 +989,8 @@ static int setup_buses(App *app) {
 
 static void app_cleanup(App *app) {
     audio_stop(&app->audio);
+    app->request_slot=sd_bus_slot_unref(app->request_slot);
+    app->input_watch=sd_event_source_unref(app->input_watch);
     cancel_timer(&app->reconnect_timer);
     cancel_timer(&app->ensure_timer);
     cancel_timer(&app->connect_timer);
@@ -874,6 +1015,9 @@ static int run_check(App *app) {
     }
     printf("keyboard_path=%s\n", app->keyboard_path);
     printf("keyboard_connected=%s\n", connected ? "yes" : "no");
+    printf("keyboard_services_resolved=%s\n",app->keyboard_resolved?"yes":"no");
+    printf("keyboard_hid_present=%s\n",katana_event_present()?"yes":"no");
+    printf("keyboard_adapter_powered=%s\n",app->keyboard_powered?"yes":"no");
     printf("xremap_attached=%s\n", connected && is_xremap_attached(app) ? "yes" : "no");
     printf("system_bus=ok\n");
     printf("user_bus=%s\n", app->user_bus ? "ok" : "unavailable");
@@ -919,16 +1063,23 @@ int main(int argc, char **argv) {
         return 2;
     }
 
+    if(app.user_bus) {
+        r=sd_bus_add_object_vtable(app.user_bus,&app.request_slot,
+            "/org/local/BluetoothReconnect","org.local.BluetoothReconnect",
+            keyboard_request_vtable,&app);
+        if(r>=0)r=sd_bus_request_name(app.user_bus,"org.local.BluetoothReconnect",0);
+        if(r<0)app_log(&app,"Manual reconnect request endpoint unavailable: %s",strerror(-r));
+    }
     bool connected = false;
     if (is_connected(&app, &connected) >= 0 && connected) {
         app_log(&app, "Keyboard already connected at startup.");
         schedule_ensure_xremap(&app, 1);
     } else {
         app_log(&app, "Keyboard not connected at startup. Attempting initial connect...");
-        if (connect_once(&app) <= 0)
-            schedule_reconnect(&app, 5);
+        retry_after_attempt(&app,connect_once(&app));
     }
 
+    app.audio.keyboard_busy=&app.connecting;
     r = app.user_bus ? audio_start(&app.audio, app.event, app.system_bus) : -ENOTCONN;
     if (r >= 0)
         r = sd_bus_request_name(app.user_bus, "org.local.BluetoothAudioReconnect", 0);

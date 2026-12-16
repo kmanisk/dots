@@ -12,12 +12,16 @@ This skill is procedural guidance, not a current machine-state authority. Before
 
 Verified 2026-10-19 against live system (BlueZ 5.87, kernel 7.2.11-cachyos).
 
+## Current policy (2026-12-11; supersedes historical fixed-profile and foreground-only sections)
+
+Read current docs/system/desktop/xremap.md and docs/audio/AUDIO_ARCHITECTURE.md before changes. The single native bt-keyboard-reconnect.service owns both selected audio and trusted Katana HID reconnect. It serializes automatic connection calls, guards sleep/adapter/BlueZ state, protects existing audio peers, backs off offline audio to 300 s, and checks actual keyboard evdev instead of assuming a connected link is usable. Never force a disconnect, trust, unblock, or xremap restart merely to repair an absent HID endpoint. The legacy root-owned keyboard-add udev restart rule is still present and must not be changed without explicit privileged approval. Profile selection is independent of the hardware slot and address: any paired/trusted/unblocked Katana HID profile is eligible, connected profiles win, and offline candidates rotate after each attempt. Manual bt-katana submits a request to the same native owner. Physical hardware profile transitions remain unverified after the latest update. The older policy below is historical where inconsistent.
+
 ## Devices
 
 - Adapter `AC:F2:3C:9F:5C:FE` (hci0, RTL8852). Adapter must stay powered.
 - soundcore Q20i `B0:38:E2:78:9B:FE` - audio, switched per device by `bt-select`.
 - Boult BassBox `9E:74:98:79:5D:15` - audio, switched per device by `bt-select`.
-- Katana S K2 `6C:3A:B3:21:55:D5` (formerly `CC:04:2E:90:66:02`) - HID keyboard, dynamically discovered by name/alias with priority for this laptop's paired **Fn+X** profile (the three hardware profiles are **Fn+Z/X/C**), never enumerated by the audio refusal toggle.
+- Katana keyboard (K1/K2/K3 or future profiles): dynamically discovered by family name/alias and trusted paired HID capability, no fixed address or Fn-slot preference; never enumerated by audio refusal toggle.
 - Any future paired audio device is picked up automatically: Audio Sink/Source (110a/110b), A2DP (110d), Handsfree (111e), Headset (1108) UUIDs, `audio-*` Icon, or Class major 4 (A/V). Audio wins over HID, so a headset exposing an HID profile is still refused.
 
 ## Auto-connect dialers (removed 2026-10-19)
@@ -53,7 +57,7 @@ Historical behavior, kept for debugging if a dialer ever comes back:
   It never lists input devices. Unchecking alone only removed the device from the keybind set, so the dialers or the speaker itself could still reconnect it; the apply step is what makes OFF durable.
 - Read-only helpers: `bt-refuse-toggle --list` prints `MAC<TAB>NAME<TAB>blocked<TAB>connected`; `--selected` prints the effective selection. Single-pass inspection eliminates redundant BlueZ queries.
 - Refused state = every selected device has `Blocked: yes` -> pressing allows: unblock all + non-blocking background connect each (zero UI lag, and no external `timeout` wrapper so the dial ends at the BlueZ page timeout instead of being killed mid-page). Anything else -> pressing refuses: block all + disconnect each. Notification lists the device names.
-- Keyboard auto-connect: Katana S K2 (`6C:3A:B3:21:55:D5`, dynamic discovery) uses BLE HID over GATT (HoGP UUID `00001812-0000-1000-8000-00805f9b34fb`). As a BLE peripheral, it advertises when awake. Auto-connect relies on:
+- Historical keyboard auto-connect (fixed preference superseded 2026-12-11): Katana S K2 (`6C:3A:B3:21:55:D5`, dynamic discovery) uses BLE HID over GATT (HoGP UUID `00001812-0000-1000-8000-00805f9b34fb`). As a BLE peripheral, it advertises when awake. Auto-connect relies on:
   1. `/etc/udev/rules.d/50-bluetooth-power.rules`: keeps the Realtek RTL8852 Bluetooth radio available for wake advertisements.
   2. `~/.local/bin/bt-keyboard-reconnect` & `bt-keyboard-reconnect.service`: Dedicated, ultra-lightweight native C D-Bus daemon. Discovers Katana profiles via `org.bluez.ObjectManager.GetManagedObjects` and favors paired Fn+X (`6C:3A:B3:21:55:D5`) if multiple matching objects exist. Watches disconnects, BlueZ daemon ownership/restart, resume, session unlock, adapter power-on, and new device objects; retries non-blocking `Connect()` with a 2-to-60-second backoff, continuing indefinitely while offline. BlueZ native `ReconnectAttempts=7` expires after its configured 127-second attempt window. Reconnection cannot occur while the peripheral is off or selected on another hardware profile, but retries continue for when Fn+X is advertised again.
   3. `xremap.service`: runs `--watch=config,device`, so it dynamically discovers input devices without requiring full restarts; the reconnect daemon checks `/proc/<pid>/fd`, waits for a second check two seconds later if still unattached, and only then restarts xremap through user D-Bus if needed.

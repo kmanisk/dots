@@ -15,6 +15,14 @@ set -euo pipefail
 
 export PATH="$HOME/.local/bin:/usr/bin:/bin:$PATH"
 
+# Internal handoff: exit 42 only after a successful Enter selection. The
+# outer menu waits for Foot to close before sending the paste shortcut.
+defer_paste=0
+if [[ "${1:-}" == --defer-paste ]]; then
+    defer_paste=1
+    shift
+fi
+
 # Load theme colors if present
 ACCENT="#749689"
 BG="#282828"
@@ -49,7 +57,9 @@ if [ -z "$items" ]; then
     exit 0
 fi
 
-HEADER=$(printf "Enter: Paste  │  Alt+Enter: Copy  │  Shift+Up/Down: Scroll Preview\nCtrl+F: Deep Search  │  Ctrl+D: Delete  │  Ctrl+X: Wipe  │  Esc: Close")
+enter_label=Copy
+[[ "$defer_paste" == 1 ]] && enter_label=Paste
+HEADER=$(printf "Enter: $enter_label  │  Alt+Enter: Copy  │  Shift+Up/Down: Scroll Preview\nCtrl+F: Deep Search  │  Ctrl+D: Delete  │  Ctrl+X: Wipe  │  Esc: Close")
 
 SELECTED=$(printf '%s\n' "$items" | fzf \
     --prompt=" Clipboard > " \
@@ -71,34 +81,38 @@ SELECTED=$(printf '%s\n' "$items" | fzf \
     --bind="ctrl-r:reload(cliphist list)" \
     --bind="shift-up:preview-up,shift-down:preview-down,page-up:preview-page-up,page-down:preview-page-down" \
     --expect="alt-enter,ctrl-y" \
-    || true)
+    ) || exit 0
 
 [ -z "$SELECTED" ] && exit 0
 
-# Parse key and chosen line
-KEY=$(head -n 1 <<< "$SELECTED")
-ENTRY=$(sed -n '2p' <<< "$SELECTED")
+# fzf --expect prints the pressed key on the first line (empty for Enter).
+# Reject incomplete/unknown results rather than pasting an old clipboard.
+[[ "$SELECTED" == *$'\n'* ]] || exit 0
+KEY=${SELECTED%%$'\n'*}
+ENTRY=${SELECTED#*$'\n'}
+[[ "$ENTRY" =~ ^[0-9]+$'\t' && "$ENTRY" != *$'\n'* ]] || exit 0
+case "$KEY" in
+    ''|enter|alt-enter|ctrl-y) ;;
+    *) exit 0 ;;
+esac
 
-# If Enter was pressed without an expect key, sed -n 2p is empty and head -n 1 is the item
-if [ -z "$ENTRY" ]; then
-    ENTRY="$KEY"
-    KEY="enter"
-fi
-
-[ -z "$ENTRY" ] && exit 0
-
-# Decode and copy to Wayland clipboard
+# Decode once into a private temporary file, so a failed decode never
+# replaces the clipboard with partial data or triggers automatic paste.
+payload=$(mktemp "${XDG_RUNTIME_DIR:-/run/user/$UID}/clipboard-payload.XXXXXX")
+trap 'rm -f -- "$payload"' EXIT
+cliphist decode <<< "$ENTRY" > "$payload" || exit 1
 if [[ "$ENTRY" == *"[[ binary data"* ]]; then
-    cliphist decode <<< "$ENTRY" | wl-copy -t image/png 2>/dev/null || true
-    notify-send -a "Clipboard" -t 1200 -i image-x-generic "Copied Image" "Image copied to clipboard"
+    mime=$(file -b --mime-type -- "$payload")
+    wl-copy --type "$mime" < "$payload" || exit 1
+    notify-send -a "Clipboard" -t 1200 -i image-x-generic "Copied Image" "Image copied to clipboard" || true
 else
-    cliphist decode <<< "$ENTRY" | wl-copy 2>/dev/null || true
-    preview=$(cliphist decode <<< "$ENTRY" | head -n 1 | cut -c 1-60)
-    notify-send -a "Clipboard" -t 1200 -i edit-paste "Copied to Clipboard" "$preview"
+    wl-copy --type 'text/plain;charset=utf-8' < "$payload" || exit 1
+    preview=$(head -c 240 "$payload" | head -n 1 | cut -c 1-60)
+    notify-send -a "Clipboard" -t 1200 -i edit-paste "Copied to Clipboard" "$preview" || true
 fi
 
-# Windows Win+V behavior: Enter simulates paste into previous active window
-if [ "$KEY" = "enter" ]; then
-    sleep 0.12
-    "$HOME/.local/bin/wtype-paste" 2>/dev/null || true
+# The launcher consumes this status only after the picker window exits.
+# Direct TUI invocations without a launcher context remain copy-only.
+if [[ "$defer_paste" == 1 && ( -z "$KEY" || "$KEY" == enter ) ]]; then
+    exit 42
 fi

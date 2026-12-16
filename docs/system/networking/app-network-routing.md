@@ -110,3 +110,5 @@ execution context (portal D-Bus errors), and did not return page content;
 its proxy and browser test processes were cleaned up afterward. The cause
 is not conclusively isolated. Do not claim that all browser traffic is
 proven Wi-Fi-only or that the complete browser path passed.
+
+2026-12-08: [iQOO USB tether policy](iqoo-usb-tether.md) repairs phone DNS and temporarily suppresses only the same-phone hotspot. Independent Wi-Fi and per-app routing are preserved. The legacy route-metric override was retired so NetworkManager connectivity penalties are respected.

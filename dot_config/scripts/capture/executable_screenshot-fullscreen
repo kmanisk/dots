@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Fullscreen Screenshot -> ~/Pictures/Screenshots + Clipboard (X11 & Wayland)
+# Fullscreen Screenshot -> Games media + Clipboard (X11 & Wayland)
 # Keybind: Win+Shift+S (Sway & i3)
 # Features:
 #   - Atomic flock (FD 200): prevents multi-keybind spamming
@@ -54,30 +54,30 @@ if [ "${1:-}" = "--clipboard-only" ]; then
     QUEUE=1
 fi
 
-# Detect workspace: Workspace 3 (Steam/Games) and Workspace 4 (Active Game) or active game window
+source "$HOME/.local/lib/screenshot-workspace.sh"
+# Gaming workspaces save to disk and clipboard, never enqueue.
 IS_GAMING=0
-CURRENT_WS=""
-FOCUSED_APP=""
-if [ -n "${SWAYSOCK:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    CURRENT_WS="$(swaymsg -t get_workspaces 2>/dev/null | jq -r '.[] | select(.focused) | .name' 2>/dev/null || true)"
-    FOCUSED_APP="$(swaymsg -t get_tree 2>/dev/null | jq -r '.. | select(.focused? == true) | (.app_id // .window_properties.class // "")' 2>/dev/null || true)"
-else
-    CURRENT_WS="$(i3-msg -t get_workspaces 2>/dev/null | jq -r '.[] | select(.focused) | .name' 2>/dev/null || true)"
-    FOCUSED_APP="$(i3-msg -t get_tree 2>/dev/null | jq -r '.. | select(.focused? == true) | (.window_properties.class // "")' 2>/dev/null || true)"
+CURRENT_WS="$(capture_workspace_number)"
+case "$CURRENT_WS" in
+    3|4) SAVE=1; QUEUE=0; IS_GAMING=1 ;;
+esac
+# Outside WS3/4, preserve game-app/mode routing only for explicit saves.
+# Clipboard-only captures do not need expensive window-tree IPC.
+if [ "$SAVE" = 1 ] && [ "$IS_GAMING" = 0 ]; then
+    FOCUSED_APP=""
+    SWAY_MODE=""
+    if [ -n "${SWAYSOCK:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        FOCUSED_APP="$(swaymsg -t get_tree 2>/dev/null | jq -r '.. | select(.focused? == true) | (.app_id // .window_properties.class // "")' 2>/dev/null || true)"
+        SWAY_MODE="$(swaymsg -t get_binding_state 2>/dev/null | jq -r '.name' 2>/dev/null || true)"
+    else
+        FOCUSED_APP="$(i3-msg -t get_tree 2>/dev/null | jq -r '.. | select(.focused? == true) | (.window_properties.class // "")' 2>/dev/null || true)"
+    fi
+    shopt -s nocasematch
+    if [ "$SWAY_MODE" = "gaming" ] || [[ "$FOCUSED_APP" =~ (steam_app|eldenring|cs2|gamescope|darksouls|GTAIV|robocop|systemshock|sekiro|wine|proton) ]]; then
+        IS_GAMING=1
+    fi
+    shopt -u nocasematch
 fi
-
-# Also check Sway binding state (e.g. "gaming" mode from 50-gaming-mode.conf)
-SWAY_MODE=""
-if [ -n "${SWAYSOCK:-}" ]; then
-    SWAY_MODE="$(swaymsg -t get_binding_state 2>/dev/null | jq -r '.name' 2>/dev/null || true)"
-fi
-
-shopt -s nocasematch
-if [ "$CURRENT_WS" = "4" ] || [ "$CURRENT_WS" = "3" ] || [[ "$CURRENT_WS" =~ ^(3|4) ]] || [ "$SWAY_MODE" = "gaming" ] || [[ "$FOCUSED_APP" =~ (steam_app|eldenring|cs2|gamescope|darksouls|GTAIV|robocop|systemshock|sekiro|wine|proton) ]]; then
-    IS_GAMING=1
-    # Gaming detection selects the destination only; never overrides --clipboard-only.
-fi
-shopt -u nocasematch
 
 FILE=""
 notify_waydroid_media() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Region snip -> OCR -> clipboard (Win+Shift+S).
-# Select a region with slurp, capture with grim, read text with tesseract,
+# Region snip -> OCR -> clipboard (Win+S).
+# Select a region with slurp, capture with grim, read text with screen-ocr,
 # copy result with wl-copy. Esc cancels silently.
 # ==============================================================================
 export PATH="$HOME/.local/bin:$PATH"
@@ -9,18 +9,40 @@ set -o pipefail
 
 [ -f "$HOME/.local/state/theme/colors.sh" ] && source "$HOME/.local/state/theme/colors.sh"
 
+source "$HOME/.local/lib/screenshot-workspace.sh"
+SAVE_IMAGE=0
+if capture_gaming_workspace && mountpoint -q /mnt/Games; then
+    SAVE_IMAGE=1
+fi
+
 GEOM=$(slurp -b "${THEME_BG:-#000000}80" -c "${THEME_ACCENT:-#58a6ff}ff" -s "${THEME_ACCENT:-#58a6ff}33" 2>/dev/null)
 [ -z "$GEOM" ] && exit 0
 
-if ! TEXT=$(grim -g "$GEOM" - 2>/dev/null | tesseract stdin stdout -l eng 2>/dev/null); then
+if [ "$SAVE_IMAGE" = 1 ]; then
+    DIR="/mnt/Games/Other/Media/Screenshots/Gaming"
+    mkdir -p "$DIR" || exit 1
+    FILE="$DIR/ocr-$(date +%Y-%m-%d_%H-%M-%S)_$$.png"
+else
+    umask 077
+    TEMP_DIR=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ocr-snip.XXXXXXXX") || exit 1
+    trap 'rm -f -- "$TEMP_DIR/capture.png"; rmdir -- "$TEMP_DIR"' EXIT
+    FILE="$TEMP_DIR/capture.png"
+fi
+if ! grim -g "$GEOM" "$FILE" 2>/dev/null || [ ! -s "$FILE" ]; then
+    rm -f -- "$FILE"
+    notify-send -t 2000 "OCR failed" "Capture failed" 2>/dev/null || true
+    exit 1
+fi
+TEXT=$("$HOME/.local/bin/screen-ocr" "$FILE" 2>/dev/null)
+STATUS=$?
+if [ "$STATUS" != 0 ]; then
     notify-send -t 2000 "OCR failed" "Capture or text recognition failed" 2>/dev/null || true
     exit 1
 fi
-TEXT="$(echo "$TEXT" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-[ -z "$TEXT" ] && { notify-send -t 1500 "OCR" "No text found in region"; exit 0; }
+[[ ! "$TEXT" =~ [^[:space:]] ]] && { notify-send -t 1500 "OCR" "No text found in region"; exit 0; }
 
-if ! printf "%s" "$TEXT" | wl-copy 2>/dev/null; then
+if ! printf "%s" "$TEXT" | wl-copy --type "text/plain;charset=utf-8" 2>/dev/null; then
     notify-send -t 2000 "OCR failed" "Could not write to clipboard" 2>/dev/null || true
     exit 1
 fi
-notify-send -t 2500 "OCR → Clipboard" "$(echo "$TEXT" | head -c 120)"
+notify-send -t 2500 "OCR → Clipboard" "${TEXT:0:120}"

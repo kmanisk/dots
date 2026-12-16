@@ -3,8 +3,7 @@
 
 Features:
 - Native Wayland Foto interface with theme-synchronized styling and Papirus icons.
-- Clean, minimal single-line presentation: application name and optional window title.
-- Zero clutter: removes CPU%, RAM%, process counts, and static section dividers.
+- Compact application rows with background marker, window and process counts.
 - Active windowed applications prioritized at the top, followed by user background workloads.
 - Verified application roots and descendants folded into app groups; ambiguous workloads stay separate.
 - Strictly shields critical system services (Dusky mic DSP, WirePlumber, PipeWire,
@@ -18,6 +17,7 @@ import json
 import os
 import re
 import signal
+import shlex
 import subprocess
 import sys
 
@@ -121,6 +121,13 @@ KNOWN_APPS = {
     "gsr-ui": ("GPU Screen Recorder", "gpu-screen-recorder,gsr-ui,video-display"),
     "brave": ("Brave", "brave-origin,brave-browser,brave"),
     "brave-origin": ("Brave", "brave-origin,brave-browser,brave"),
+    "chrome": ("Google Chrome", "google-chrome,chromium,web-browser"),
+    "helium": ("Helium", "helium,helium-browser,web-browser"),
+    "chromium": ("Chromium", "chromium,web-browser"),
+    "firefox": ("Firefox", "firefox,web-browser"),
+    "vivaldi": ("Vivaldi", "vivaldi,web-browser"),
+    "zen": ("Zen Browser", "zen-browser,zen,web-browser"),
+    "srt-logger": ("Steam runtime logger", "steam,system-run"),
     "foot": ("Foot", "foot,utilities-terminal"),
     "footclient": ("Foot", "foot,utilities-terminal"),
     "scratch-term": ("Scratch Terminal", "foot,utilities-terminal"),
@@ -155,17 +162,33 @@ def build_desktop_index():
         for path in glob.glob(pattern):
             try:
                 with open(path, errors="ignore") as f:
-                    name, icon = "", ""
+                    name, icon, command, wmclass = "", "", "", ""
                     for line in f:
                         if line.startswith("Name=") and not name:
                             name = line[5:].strip()
                         elif line.startswith("Icon=") and not icon:
                             icon = line[5:].strip()
+                        elif line.startswith("Exec=") and not command:
+                            command = line[5:].strip()
+                        elif line.startswith("StartupWMClass=") and not wmclass:
+                            wmclass = line[15:].strip()
                         elif line.startswith("[") and line.strip() != "[Desktop Entry]":
                             break
                     base = os.path.splitext(os.path.basename(path))[0].lower()
                     if name:
                         idx[base] = (name, icon)
+                        # Desktop IDs often differ from the real executable.
+                        # Exec is metadata only: parse, never evaluate or run it.
+                        try:
+                            argv = shlex.split(command)
+                        except ValueError:
+                            argv = []
+                        if argv:
+                            executable_name = app_key(Path(argv[0]).name)
+                            if executable_name not in GENERIC_LAUNCHERS:
+                                idx.setdefault(executable_name, (name, icon))
+                        if wmclass:
+                            idx.setdefault(app_key(wmclass), (name, icon))
             except Exception:
                 pass
     return idx
@@ -303,11 +326,60 @@ def executable(pid):
         return ""
 
 
+GENERIC_LAUNCHERS = frozenset({
+    "env", "bash", "sh", "dash", "fish", "zsh", "python", "python3",
+    "node", "flatpak", "electron", "java", "xdg-open", "wine", "wine64",
+    "steamwebhelper", "srt-logger",
+})
+
+APP_ALIASES = {
+    "brave-origin": "brave", "brave-browser": "brave",
+    "google-chrome": "chrome", "google-chrome-stable": "chrome",
+    "google-chrome-games": "chrome", "com.google.chrome": "chrome",
+    "helium-browser": "helium", "net.imput.helium": "helium",
+    "chromium-browser": "chromium", "org.chromium.chromium": "chromium",
+    "org.mozilla.firefox": "firefox", "firefox-bin": "firefox",
+    "vivaldi-stable": "vivaldi", "zen-browser": "zen",
+    "com.valvesoftware.steam": "steam",
+}
+
+
 def app_key(name):
     key = name.lower()
-    if key in ("brave", "brave-origin", "brave-browser"):
-        return "brave"
+    key = APP_ALIASES.get(key, key)
     return re.sub(r"[-_.]?(bin|x86_64|appimage)$", "", key)
+
+
+def executable_app(exe):
+    if not exe:
+        return ""
+    path = Path(exe)
+    # Helium ships a chrome executable alongside its own launcher.
+    if path.name in ("chrome", "helium") and path.parent.name == "helium-browser-bin":
+        return "helium"
+    return app_key(path.name)
+
+
+def helper_process(info, exe):
+    # A Chromium renderer/zygote or detached crash handler is not an app root.
+    # Chrome rewrites argv, so recognize both normal and flattened cmdlines.
+    return (info[2].startswith(("chrome_crashpad", "helium_crashpad", "brave_crashpad"))
+            or "crashpad_handler" in Path(exe).name
+            or (executable_app(exe) in {"brave", "chrome", "chromium", "helium", "vivaldi", "steamwebhelper", "electron"}
+                and bool(re.search(r"(?:^|\s)--type=[^\s]+", info[3]))))
+
+
+def app_ancestor(pid, name, table, eligible, exe_for):
+    # Fold Steam webhelper windows and nested browser roots into their actual
+    # matching application ancestor, not an unrelated process with its name.
+    found, seen = pid, set()
+    while pid in table and pid not in seen:
+        seen.add(pid)
+        if pid in eligible and executable_app(exe_for(pid)) == name:
+            if not helper_process(table[pid], exe_for(pid)):
+                found = pid
+        pid = table[pid][1]
+    return found
 
 
 def owned_group(pid, table, roots):
@@ -333,6 +405,12 @@ def collect(tree=None, table=None, desktop_idx=None, exe_lookup=executable):
     pst = {pid: info for pid, info in table.items()
            if not is_protected(pid, info) and not protected_ancestry(pid, table)}
     fg, bg, roots = {}, {}, {}
+    exes = {}
+    def exe_for(pid):
+        if pid not in exes:
+            exes[pid] = exe_lookup(pid)
+        return exes[pid]
+    known = (KNOWN_APPS.keys() | desktop_idx.keys()) - GENERIC_LAUNCHERS
     def group(groups, key, label_key):
         return groups.setdefault(key, {"pids": {}, "wins": 0, "titles": [], "label_key": label_key})
 
@@ -345,13 +423,20 @@ def collect(tree=None, table=None, desktop_idx=None, exe_lookup=executable):
         if app and isinstance(pid, int) and pid in pst:
             name = app_key(safe_label(str(app)))
             # Distinguish different executable identities even if app IDs collide.
-            exe = exe_lookup(pid)
-            key = (name, exe or f"pid:{pid}")
+            own_name = executable_app(exe_for(pid))
+            # For a browser/PWA use the verified browser root; for Steam use
+            # the matching ancestor even if its UI lives in steamwebhelper.
+            if own_name in known and own_name in {"chrome", "helium", "brave", "chromium", "firefox", "vivaldi", "zen"}:
+                name = own_name
+            root = app_ancestor(pid, name, table, pst, exe_for)
+            exe = exe_for(root)
+            key = (name, exe or f"pid:{root}")
             g = group(fg, key, name)
             g["wins"] += 1
             title = safe_label(str(props.get("title") or node.get("name") or ""))
             if title and title not in g["titles"] and len(g["titles"]) < 2:
                 g["titles"].append(title[:140])
+            roots[root] = (fg, key)
             roots[pid] = (fg, key)
         for child in node.get("nodes", []) + node.get("floating_nodes", []):
             walk(child)
@@ -360,19 +445,21 @@ def collect(tree=None, table=None, desktop_idx=None, exe_lookup=executable):
     # Recognized standalone app executables may join matching foreground groups.
     # Interpreters and unknown programs are never merged solely by comm name.
     for pid, info in pst.items():
-        if owned_group(pid, table, roots) is not None:
+        # A separately recognized app may have been launched by another app.
+        # Keep its own root instead of silently swallowing it in that group.
+        exe = exe_for(pid)
+        name = executable_app(exe)
+        if not exe or name not in known or helper_process(info, exe):
             continue
-        exe = exe_lookup(pid)
-        name = app_key(Path(exe).name if exe else info[2])
-        if name in ("chrome_crashpad", "chrome_crashpad_handler"):
+        root = app_ancestor(pid, name, table, pst, exe_for)
+        if root in roots:
             continue
-        if exe and name in KNOWN_APPS.keys() | desktop_idx.keys() and Path(exe).name not in ("bash", "sh", "python", "python3", "node"):
-            key = (name, exe)
-            if key in fg:
-                roots[pid] = (fg, key)
-            else:
-                group(bg, key, name)
-                roots[pid] = (bg, key)
+        key = (name, exe_for(root))
+        if key in fg:
+            roots[root] = (fg, key)
+        else:
+            group(bg, key, name)
+            roots[root] = (bg, key)
 
     # A known wrapper may be the parent of an app root (e.g. brave-origin
     # is a shell script). Attach only when its descendant owner is unambiguous.
@@ -393,13 +480,13 @@ def collect(tree=None, table=None, desktop_idx=None, exe_lookup=executable):
     for pid, info in pst.items():
         if owned_group(pid, table, roots) is not None:
             continue
-        if info[2].startswith("chrome_crashpad"):
+        if helper_process(info, exe_for(pid)):
             continue
         # Only the topmost eligible non-helper ancestor becomes a root.
         parent, seen = info[1], set()
         while parent in pst and parent not in seen:
             seen.add(parent)
-            if not pst[parent][2].startswith("chrome_crashpad"):
+            if not helper_process(pst[parent], exe_for(parent)):
                 break
             parent = pst[parent][1]
         else:
@@ -430,8 +517,13 @@ def build_rows(fg, bg, desktop_idx):
             label, icons = resolve_meta(name, desktop_idx)
             # Real app groups are named; ambiguous standalone tasks retain PID.
             disp = label
-            if groups is bg and key[1].startswith("pid:"):
-                disp += f" [{key[1][4:]}]"
+            if groups is bg:
+                disp += " [BG]"
+            if key[1].startswith("pid:"):
+                disp += f" [PID {key[1][4:]}]"
+            count = len(g["pids"])
+            detail = f"{g['wins']} win · " if g["wins"] else ""
+            disp += f"  —  {detail}{count} proc"
             items.append((disp, icons, name, g))
     return items
 
@@ -519,10 +611,10 @@ def run_menu():
                 "--icons",
                 "--dmenu",
                 "--index",
-                "--lines=10",
-                "--width=46",
-                "--prompt=Applications ❯ ",
-                "--mesg=Enter Close | Shift+Delete Force close",
+                "--lines=14",
+                "--width=64",
+                "--prompt=Running apps ❯ ",
+                "--mesg=[BG] No open window | Enter Close | Shift+Delete Force close",
                 "--minimal-lines",
                 "--no-run-if-empty",
                 "--no-exit-on-keyboard-focus-loss",

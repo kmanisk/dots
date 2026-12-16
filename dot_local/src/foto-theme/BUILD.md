@@ -89,7 +89,7 @@ from fork improvements and quiescent performance measurements. The new
 main commit changes documentation only; the rebuilt release checksum is
 unchanged. The release branch retains the original Stage 1.1 snapshot.
 
-## Current release: selection animation fix (2026-12-03)
+## Previous release: selection animation fix (2026-12-03)
 
 Fork main: https://github.com/kmanisk/Foto/tree/ebb639e3e691d219389fa5db95c2696762891f34
 Verified SHA-256: 5044bfb2ee03cb78090cf434dcb720e7c5fdcf0cb4739495ee978f2efc2190b5
@@ -97,3 +97,29 @@ Cumulative theme-picker.patch reproduces this tree from pinned upstream.
 Alternatively build the exact fork commit without reapplying the patch.
 Selection animation is compositor-paced and elapsed-time-based, with no
 hardcoded refresh rate. See docs/system/desktop/launchers.md.
+
+## Current local release: reusable selector pins (2026-12-09)
+
+Published fork commit: 81a538757bcdeadc9b71965fdf2cd76a79ff9533 (main).
+Verified executable SHA-256: e55e3d5348c9e357eb680e9a7a3c15ad6bbd9795db0358b1f5b44f05e864adf2.
+The cumulative theme-picker.patch reproduces the deployed source from pinned
+upstream. The published fork commit contains the exact tested Rust source;
+its README-only addition does not alter the executable. Local checkout:
+~/.local/state/foto-lab.nX6Dip/src; isolated development/verification:
+~/.local/state/foto-pins-20261209/src.
+
+The new opt-in selector API is --pin-namespace NAME --pin-id-nth N, for
+non-sensitive dmenu catalogs with explicit stable IDs. Ctrl+P toggles the
+highlighted row; pinned matching rows are stably ordered before unpinned
+matches. Selection output, underlying indices, filtering and normal actions
+are unchanged. Pins are bounded (512 IDs/namespace), stored atomically in
+$XDG_STATE_HOME/foto/pins/NAME.json (default ~/.local/state/foto/pins).
+No storage access in disabled selectors; no new crates, threads, timers or
+services. Theme and emoji wrappers enable independent namespaces. Existing
+clipboard pinning stays with its existing backend. Password, multi-select
+and custom-key selector combinations are not supported by native pins.
+Validation: 108 release tests passed, two existing ignored, strict Clippy;
+16 isolated Wayland selection/action cases, five invalid CLI checks.
+21-run interleaved first-frame medians, old/new-disabled/new-enabled:
+themes 15.0/14.1/14.4 ms, emoji 22.6/22.6/23.1 ms.
+Evidence and rollback: ~/.local/state/foto-pins-20261209/.

@@ -5,7 +5,7 @@
 # ==============================================================================
 # Automatically maintains wired/USB tethering Ethernet as primary (metric 50)
 # and Wi-Fi as seamless standby fallback (metric 600).
-# Allows instantaneous manual switching between links with zero connection drops.
+# Allows manual metric changes without deliberately reconnecting links.
 #
 # Performance rule (2026-10-18 rewrite): the pre-popup path must make exactly
 # ONE nmcli DBus call and only instant kernel-read probes (ip / /proc).
@@ -212,21 +212,24 @@ toggle_wifi() {
         notify "normal" "network-wireless-disconnected" "Wi-Fi Control" "Wi-Fi disconnected."
     else
         echo "Connecting Wi-Fi..."
-        nmcli device connect wlan0 2>/dev/null || true
+        if [[ -e /run/iqoo-tether-hotspot.uuid ]]; then
+            nmcli device set wlan0 autoconnect yes || return 1
+        else
+            nmcli device connect wlan0 || return 1
+        fi
         notify "normal" "network-wireless" "Wi-Fi Control" "Connecting Wi-Fi..."
     fi
 }
 
 # Optimize DNS / Tether
 optimize_dns() {
-    if [[ -x "$HOME/.local/bin/setup-tether-dns" ]]; then
-        "$HOME/.local/bin/setup-tether-dns" >/dev/null 2>&1 || true
+    if "$HOME/.local/bin/setup-tether-dns"; then
+        notify "normal" "network-server" "USB tether DNS" "Public DNS applied without reconnecting."
     else
-        resolvectl flush-caches 2>/dev/null || true
+        notify "critical" "network-error" "USB tether DNS" "Repair failed or no iQOO USB tether connected."
+        return 1
     fi
-    notify "normal" "network-server" "Network Optimizer" "DNS caches flushed and tether settings re-optimized."
 }
-
 # Network Diagnostics
 show_diagnostics() {
     query_interfaces
@@ -336,17 +339,23 @@ fi
 # ------------------------------------------------------------------------------
 query_interfaces menu
 
+ETH_KIND=Ethernet
+if [[ -n "$ETH_DEV" && $(basename "$(readlink "/sys/class/net/$ETH_DEV/device/driver" 2>/dev/null || echo unknown)") == rndis_host ]]; then ETH_KIND="USB tether"; fi
 ROUTE_BANNER="Route: ${DEF_DEV:-none} • metric ${DEF_METRIC:-none}"
 if [[ -n "$ETH_DEV" && -n "$WIFI_DEV" ]]; then
     if [[ "$DEF_DEV" == "$ETH_DEV" ]]; then
-        ROUTE_BANNER="Ethernet $ETH_DEV m$ETH_METRIC • Wi-Fi $WIFI_NAME m$WIFI_METRIC"
+        ROUTE_BANNER="$ETH_KIND $ETH_DEV m$ETH_METRIC • Wi-Fi $WIFI_NAME m$WIFI_METRIC"
     else
-        ROUTE_BANNER="Wi-Fi $WIFI_NAME m$WIFI_METRIC • Ethernet $ETH_DEV m$ETH_METRIC"
+        ROUTE_BANNER="Wi-Fi $WIFI_NAME m$WIFI_METRIC • $ETH_KIND $ETH_DEV m$ETH_METRIC"
     fi
 elif [[ -n "$ETH_DEV" ]]; then
-    ROUTE_BANNER="Ethernet $ETH_DEV m$ETH_METRIC • Wi-Fi disconnected"
+    ROUTE_BANNER="$ETH_KIND $ETH_DEV m$ETH_METRIC • Wi-Fi disconnected"
 elif [[ -n "$WIFI_DEV" ]]; then
     ROUTE_BANNER="Wi-Fi $WIFI_NAME m$WIFI_METRIC • Ethernet disconnected"
+fi
+
+if [[ -e /run/iqoo-tether-hotspot.uuid ]]; then
+    ROUTE_BANNER+=" | Phone hotspot held while USB works"
 fi
 
 # Construct Menu Options (state marker carries role; no decorative glyphs)
@@ -362,7 +371,7 @@ opt_eth="${mark_eth}Switch Route to Ethernet (${ETH_NAME:-Disconnected})"
 opt_wifi="${mark_wifi}Switch Route to Wi-Fi (${WIFI_NAME:-Disconnected})"
 opt_auto="${mark_idle}Reset Auto Priority (Ethernet 50 > Wi-Fi 600)"
 opt_toggle_wifi="${mark_idle}Toggle Wi-Fi Connection ($([[ -n "$WIFI_DEV" ]] && echo "Connected" || echo "Disconnected"))"
-opt_dns="${mark_idle}Optimize Ethernet & Public DNS"
+opt_dns="${mark_idle}Repair USB tether DNS"
 opt_diag="${mark_idle}Network Diagnostics & Latency Test"
 
 options="${opt_eth}
@@ -371,6 +380,11 @@ ${opt_auto}
 ${opt_toggle_wifi}
 ${opt_dns}
 ${opt_diag}"
+
+if [[ ${1:-} == --menu-preview ]]; then
+    printf '%s\n%s\n' "$ROUTE_BANNER" "$options"
+    exit 0
+fi
 
 # Row selection
 selected_row=0
@@ -420,7 +434,7 @@ case "$chosen" in
     *"Toggle Wi-Fi"*)
         toggle_wifi
         ;;
-    *"Optimize Ethernet & Public DNS"*)
+    *"Repair USB tether DNS"*)
         optimize_dns
         ;;
     *"Network Diagnostics"*)

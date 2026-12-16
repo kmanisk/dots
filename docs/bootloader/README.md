@@ -2,6 +2,12 @@
 
 This directory documents the visual boot stack configurations (GRUB menu themes, Plymouth splash screens, and mkinitcpio initramfs hooks) on the ASUS TUF Gaming F16 running CachyOS.
 
+## Firmware baseline and recovery (2026-12-08)
+
+**2026-12-08 BIOS upgrade (owner-performed, verified live):** ASUS FX608JH firmware 304 -> 312 (DMI build 2026-05-07); CachyOS booted at 01:59 IST. BootOrder 0001,0000,0004,0003 unchanged, both EFI loader files present, UEFI timeout 2 -> 1 second. VMD active, Secure Boot disabled, TPM2 present, AsusMuxDgpu, VT-x and IOMMU active (24 groups), 16 logical CPUs, all expected partitions mounted, zero failed system/user units. NVMe SMART passed (8% used, 100% spare, zero media/errors log entries), Btrfs read errors unchanged at 4, other counters zero; no new NVMe timeouts/resets in the initial boot log. This short observation does not establish resolution of the earlier controller fault. Windows boot after flashing and BitLocker status not verified. No agent changes to firmware, boot settings, or storage.
+
+Preflight backup retained at `~/.local/state/bios-304-preflight-20261208-dgr2P8/` and off-device copies in the owner's private recovery repository and Notion guide. Preserve VMD enabled, Secure Boot disabled, cachyos first and Windows Boot Manager second; do not clear TPM or restore partition tables blindly. No boot repair was needed. Original firmware settings were photographically captured; Fast Boot and other setup-only values have not been rechecked after flashing.
+
 ## Fresh-machine provisioning
 
 The workstation bootstrap assumes an already working kernel, initramfs, bootloader and EFI installation. The generic Sway profiles do not configure GRUB, Plymouth, EFI entries or disk layouts. The matching ASUS/CachyOS profile declares its boot-related package requirements; sensitive login, KVMFR and storage hooks require an explicit hardware opt-in. Bootloader themes and machine-specific boot settings remain manual recovery/provisioning steps. See [SYSTEM-REPRODUCIBILITY.md](../system/SYSTEM-REPRODUCIBILITY.md). Isolated profile and hook rendering passed; physical boot is not yet tested.

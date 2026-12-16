@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Bounded, local OCR for screen selections. Only text is written to stdout."""
+import csv
+import io
+import os
+import statistics
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from PIL import Image, ImageOps
+
+def recognize(image, mode, work):
+    prefix = work / "result"
+    png = io.BytesIO()
+    image.save(png, format="PNG")
+    env = dict(os.environ, OMP_THREAD_LIMIT="2")
+    subprocess.run(
+        ["tesseract", "stdin", str(prefix), "-l", "eng", "--oem", "1",
+         "--psm", str(mode), "--dpi", "300", "-c", "preserve_interword_spaces=1",
+         "txt", "tsv"], input=png.getvalue(), stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, check=True, timeout=12, env=env)
+    text = prefix.with_suffix(".txt").read_text().rstrip()
+    with prefix.with_suffix(".tsv").open() as f:
+        words = [(float(row["conf"]), len(row["text"])) for row in
+                 csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE) if row["text"] and float(row["conf"]) >= 0]
+    count = sum(n for _, n in words)
+    confidence = sum(c*n for c,n in words)/count if count else 0
+    return text, confidence, count
+
+def prepare(image):
+    gray = ImageOps.grayscale(image.convert("RGB"))
+    w,h = gray.size
+    # Dominant edge brightness approximates the surrounding background.
+    edges = [gray.getpixel((x,y)) for x in range(0,w,max(1,w//64)) for y in (0,h-1)]
+    edges += [gray.getpixel((x,y)) for y in range(0,h,max(1,h//64)) for x in (0,w-1)]
+    if statistics.median(edges) < 128:
+        gray = ImageOps.invert(gray)
+    gray = ImageOps.autocontrast(gray, cutoff=0.5)
+    factor = min(2.0, (5_000_000/(w*h))**0.5)
+    if factor != 1.0:
+        gray = gray.resize((max(1,round(w*factor)),max(1,round(h*factor))), Image.Resampling.LANCZOS)
+    return ImageOps.expand(gray, border=12, fill=255)
+
+def main():
+    source = sys.argv[1] if len(sys.argv) == 2 else None
+    if source is None:
+        raise SystemExit("usage: screen-ocr IMAGE")
+    with Image.open(source) as original:
+        w,h = original.size
+        if w*h > 32_000_000:
+            raise ValueError("capture exceeds 32 megapixels")
+        image = prepare(original)
+    if image.getextrema()[0] == image.getextrema()[1]:
+        return
+    with tempfile.TemporaryDirectory(prefix="screen-ocr-") as tmp:
+        work = Path(tmp)
+        mode = 7 if h <= 40 and w >= 3*h else 6
+        best = recognize(image, mode, work)
+        # Sparse layout fallback if the first pass is uncertain.
+        if not best[0].strip() or best[1] < 85:
+            alt = recognize(image, 11 if mode != 11 else 6, work)
+            if alt[0].strip() and (not best[0].strip() or
+                (alt[2] >= 0.75*best[2] and alt[1] > best[1]+2) or
+                (alt[2] > 1.25*best[2] and alt[1] >= best[1]-5)):
+                best = alt
+        sys.stdout.write(best[0])
+
+if __name__ == "__main__":
+    main()

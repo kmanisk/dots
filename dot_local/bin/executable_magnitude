@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+base=/mnt/Games/Other/AI/magnitude
+mountpoint -q /mnt/Games || { echo 'Mount /mnt/Games first.' >&2; exit 1; }
+export TMPDIR="$base/tmp" XDG_CACHE_HOME="$base/cache"
+umask 077
+exec "$HOME/.magnitude/cli/current/magnitude" "$@"

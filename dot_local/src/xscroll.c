@@ -74,7 +74,19 @@ static int sway_connect(void) {
     char pat[256];
     if (!d || snprintf(pat, sizeof(pat), "%s/sway-ipc.%u.*.sock", d, (unsigned)getuid()) >= (int)sizeof(pat)) return -1;
     glob_t g = {0};
-    if (glob(pat, 0, NULL, &g) == 0 && g.gl_pathc == 1) fd = connect_path(g.gl_pathv[0], 35);
+    /* Sway can leave its old socket pathname after a crash or restart.
+       Count reachable listeners, not directory entries. Never remove a
+       compositor-owned socket; reject ambiguous live sessions. */
+    if (glob(pat, 0, NULL, &g) == 0) {
+        for (size_t i = 0; i < g.gl_pathc; i++) {
+            int candidate = connect_path(g.gl_pathv[i], 35);
+            if (candidate < 0) continue;
+            if (fd >= 0) {
+                close(candidate); close(fd); fd = -1; break;
+            }
+            fd = candidate;
+        }
+    }
     globfree(&g); return fd;
 }
 static json_object *ipc(int fd, uint32_t type, const char *payload) {

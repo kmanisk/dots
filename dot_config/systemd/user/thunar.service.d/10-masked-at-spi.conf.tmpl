@@ -1,0 +1,5 @@
+[Service]
+{{ if eq (default "generic-linux" .machine) "asus-tuf-f16" -}}
+# This workstation already masks AT-SPI; avoid GTK3 bridge activation attempts.
+Environment=NO_AT_BRIDGE=1
+{{ end -}}

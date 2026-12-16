@@ -1,5 +1,5 @@
 [Unit]
-Description=Katana S K2 Bluetooth Keyboard Auto-Reconnect Daemon
+Description=Katana Bluetooth Keyboard and Selected Audio Reconnect
 Documentation=man:bluetoothd(8)
 After=bluetooth.target
 PartOf=graphical-session.target

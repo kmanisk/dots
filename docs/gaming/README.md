@@ -73,9 +73,14 @@ This directory contains battle-tested configurations, root-cause analyses, bench
    - Global config at `~/.config/MangoHud/MangoHud.conf` is managed by chezmoi (minimal horizontal SteamOS-style HUD based on the Elden Ring per-game config; `pci_dev=0000:01:00.0`; starts hidden — `Alt+3` toggles while the app window is focused; logging disabled).
    - In-game keys (60% keyboard — no physical F-row): `Alt+3` HUD on/off | `Alt+4` font-size presets (hidden 15 / 20 / 30) | `Alt+5` HUD position | `Alt+6` reset FPS metrics | `Alt+7` frame-cap toggle (no cap defined — no-op) | `Alt+8` reload config. MangoHud debounces hotkeys ~0.4 s — press once, pause, press again; rapid taps count once.
    - `Alt+5` advances one of MangoHud's 8 position anchors per press. This HUD is a single full-width row, so the left/center/right anchors of a row render in the same spot — the visible change is the row: top → middle → bottom (then wraps back to top).
-   - `Alt+m` toggles the owned `hudtest` preview (spinning Vulkan cube via `prime-run`); it always forces the HUD visible (`no_display=0`). The Fish function delegates to the same launcher with `--no-toggle`, supports config paths/names and `--igpu` (default GPU selection without PRIME offload; not proof of iGPU rendering). A private runtime lock and Linux pidfd prevent the shortcut from killing unrelated Vulkan cubes. Isolated process tests and live help passed on 2026-12-02; no graphical launch tested.
+   - The global Alt+M preview shortcut was removed on 2026-12-09. Run `hudtest` explicitly to open the owned preview (spinning Vulkan cube via `prime-run`); it always forces the HUD visible (`no_display=0`). The Fish function delegates to the same launcher with `--no-toggle`, supports config paths/names and `--igpu` (default GPU selection without PRIME offload; not proof of iGPU rendering). A private runtime lock and Linux pidfd prevent the launcher from killing unrelated Vulkan cubes. Isolated process tests and live help passed on 2026-12-02; no graphical launch tested.
    - Elden Ring's variant (with LSFG status text) lives in the game directory and loads via `MANGOHUD_CONFIGFILE`; retired per-game overrides are archived under `~/.config/MangoHud/archive/`.
 6. **Proton Prefix Dependency Management:**
    - [Proton Prefix Dependency Guide (.NET, VC++, & Runtimes)](./proton-prefix-dependency-management.md) — Reference for `protontricks`, `winetricks`, and prefix container setups.
 7. **Steam Launch Options & Runtime Portability:**
    - [Steam Portable Launch Options & Architecture](steam/steam.md) — Standard `sh -c 'exec "$HOME/.local/bin/<script>" "$@"' -- %command%` pattern to resolve `$HOME` dynamically, avoiding Steam container `$PATH` stripping and eliminating hardcoded paths.
+
+
+### [Grand Theft Auto VI — LARP experiments](./gtaVI/README.md)
+
+- Current launch profile, environment, fork comparison and dated benchmark ledger.

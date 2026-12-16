@@ -77,3 +77,8 @@ When configuring new titles in Steam:
 2. Test script standalone in a terminal before assigning in Steam.
 3. Apply the `sh -c 'exec "$HOME/.local/bin/<script>" "$@"' -- %command%` pattern in Steam Game Properties -> General -> Launch Options.
 4. Launch the game from Steam and verify that `pgrep -a <script-name>` executes cleanly without hardcoded user dependencies.
+
+
+## Automatic native game scale (2026-12-08)
+
+Steam BF1 (1238840) now has pre-launch option `sh -c 'exec "$HOME/.local/bin/steam-native-scale" "$@"' -- %command%`. Steam was stopped; inserted only that option and kept private original VDF. For newly installed games without a pre-launch wrapper, the existing Sway game-workspace-daemon applies scale 1 to the output of a recognized game window (Steam app ID or process metadata, known game executable, or direct game-root EXE), and restores scale after the final recognized window closes. Unknown/unidentifiable games are not guessed; use the same explicit option if scale must be set before display-mode enumeration. Do not nest the wrapper around an existing scale-owning launcher. CS2 (730 / cs2 class / cs2-launch) remains under its existing dedicated policy; no CS2 options or files modified. Steam client, known tools and ordinary desktop apps excluded. No new daemon or polling.

@@ -276,7 +276,7 @@ ensure_media_fuse_share() (
             # Do not attach to a directory that vold will subsequently cover.
             parents="$(guest stat -c %d:%i /data/media /mnt/pass_through/0/emulated 2>/dev/null)" || parents=""
             if ! grep -Fq " /mnt/pass_through/0/emulated " <<<"$mounts" || [[ -z "$parents" || "$(head -n 1 <<<"$parents")" != "$(sed -n '2p' <<<"$parents")" ]]; then
-                sleep 0.25
+                sleep 0.05
                 continue
             fi
             if grep -Fq " $backing " <<<"$mounts"; then
@@ -290,7 +290,7 @@ ensure_media_fuse_share() (
             fi
             guest mount --bind "$raw" "$backing" || return 1
         fi
-        sleep 0.25
+        sleep 0.05
     done
     return 1
 )

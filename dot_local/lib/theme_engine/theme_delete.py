@@ -1,5 +1,6 @@
 """Exact-ID, recoverable palette deletion, serialized with theme application."""
 import json
+import fcntl
 import os
 import re
 import shutil
@@ -30,6 +31,54 @@ def atomic_write(path, content):
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+def wallpaper_retirement_paths(home, name):
+    """Exact owner paths only; never follow symlinks or remove personal files."""
+    root = home / ".local/share/theme/wallpapers/upstream"
+    directory = root / name
+    selection = home / ".local/state/theme/wallpaper" / name
+    paths = []
+    if directory.exists() or directory.is_symlink():
+        if directory.is_symlink() or not directory.is_dir() or directory.resolve() != directory:
+            raise ValueError("Invalid owned wallpaper directory")
+        manifest = directory / "manifest.json"
+        if manifest.is_file():
+            if json.loads(manifest.read_text()).get("theme") != name:
+                raise ValueError("Wallpaper ownership does not match theme ID")
+        pointer = home / ".config/current_wallpaper"
+        if pointer.is_file():
+            current = Path(pointer.read_text().strip()).expanduser().resolve()
+            if current.is_relative_to(directory):
+                raise RuntimeError("Cannot retire the currently displayed wallpaper")
+        # Explicit wallpaper references outside ordinary repository ownership
+        # must never be broken by retiring a cache directory.
+        for cached in (home / ".cache/theme/themes").glob("*.json"):
+            if cached.stem == name:
+                continue
+            other = json.loads(cached.read_text())
+            explicit = (other.get("assets") or {}).get("wallpaper") or other.get("wallpaper")
+            if explicit and Path(explicit).expanduser().resolve().is_relative_to(directory):
+                raise RuntimeError("Retained theme explicitly references owned wallpaper")
+        paths.append(directory)
+    if selection.exists() or selection.is_symlink():
+        if selection.is_symlink() or not selection.is_file() or selection.resolve() != selection:
+            raise ValueError("Invalid wallpaper selection state")
+        paths.append(selection)
+    return paths
+
+
+def move_wallpaper_path(path, dest):
+    """Retire without copying image bytes; fail if a fetch owns the directory."""
+    if path.is_dir():
+        lock = path / ".fetch.lock"
+        if lock.is_symlink():
+            raise ValueError("Invalid wallpaper fetch lock")
+        with lock.open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            path.rename(dest)
+    else:
+        path.rename(dest)
+
 
 def delete_theme(name):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
@@ -108,8 +157,15 @@ def delete_theme(name):
             dest.parent.mkdir()
             shutil.copy2(path, dest)
             saved[path] = dest
-        (backup/"receipt.json").write_text(json.dumps({"theme":name,"fallback":fallback,
-            "files":{str(p):str(d) for p,d in saved.items()}},indent=2))
+        wallpaper_paths = wallpaper_retirement_paths(home, name)
+        wallpaper_saved = {path: backup / "wallpapers" / str(i) / path.name
+                           for i, path in enumerate(wallpaper_paths)}
+        for dest in wallpaper_saved.values():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(backup/"receipt.json", json.dumps({"theme":name,"fallback":fallback,
+            "files":{str(p):str(d) for p,d in saved.items()},
+            "wallpapers":{str(p):str(d) for p,d in wallpaper_saved.items()}},indent=2).encode())
+        moved = {}
         try:
             payload = (json.dumps(policy, indent=2, sort_keys=True)+"\n").encode()
             atomic_write(policy_path, payload)
@@ -121,7 +177,12 @@ def delete_theme(name):
             final_names = {row["name"] for row in final["themes"]}
             if name in final_names or (cache/(name+".json")).exists() or not others <= final_names:
                 raise RuntimeError("Recompile did not preserve the expected theme library")
+            for path, dest in wallpaper_saved.items():
+                move_wallpaper_path(path, dest)
+                moved[path] = dest
         except Exception:
+            for path, dest in reversed(list(moved.items())):
+                dest.rename(path)
             for path,dest in saved.items():
                 shutil.copy2(dest,path)
             subprocess.run([str(home/".local/bin/theme-sync"),"--force"],check=False,timeout=45)

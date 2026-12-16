@@ -37,10 +37,10 @@ keymap:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/nvibrant-ctl", "up"]
       CapsLock-z:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/nvibrant-ctl", "down"]
-      # Fullscreen Screenshot (clipboard only; never archive)
+      # Fullscreen Screenshot (clipboard + queue outside WS3/4; file + clipboard only on WS3/4)
       CapsLock-Space:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/screenshot-fullscreen", "--clipboard-only"]
-      # Fullscreen Screenshot (Save to device in ~/Pictures/Screenshots + clipboard)
+      # Fullscreen Screenshot (file + clipboard; Gaming subdirectory on WS3/4)
       CapsLock-Enter:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/screenshot-fullscreen"]
       # Toggle screenshot buffer mode. When enabled, normal fullscreen screenshots are also queued.
@@ -53,11 +53,11 @@ keymap:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/gsr-overlay-toggle", "record"]
       Alt_L-p:
         launch: ["{{ .chezmoi.homeDir }}/.local/bin/gsr-overlay-toggle", "pause"]
-      # Emergency kill game
+      # Emergency kill game: explicit cancel-first confirmation
       CapsLock-r:
-        launch: ["{{ .chezmoi.homeDir }}/.local/bin/killgame"]
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/killgame", "--confirm"]
       CapsLock-Shift-r:
-        launch: ["{{ .chezmoi.homeDir }}/.local/bin/killgame"]
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/killgame", "--confirm"]
 
   # Exact desktop actions and scroll chords take priority over the navigation layer.
   - name: Desktop launch actions
@@ -87,6 +87,28 @@ keymap:
       CapsLock-BackSpace: Super-BackSpace
 
 
+  # Native clipboard overrides must precede the general CapsLock layer.
+  # Copy selected terminal text, never Ctrl+C (SIGINT) or shell Ctrl+A.
+  - name: Terminal clipboard
+    application: &terminal_clipboard_apps
+      only: ['/(?i)^(foot(?:client)?|scratch-term|scratch-notes|concord-term|dc-term|alacritty|kitty|wezterm|org\.wezfurlong\.wezterm|xterm|st|urxvt|rxvt-unicode|gnome-terminal(?:-server)?|org\.gnome\.(Terminal|Console|Ptyxis)|konsole|org\.kde\.konsole|ghostty|com\.mitchellh\.ghostty|tilix|com\.gexperts\.Tilix|terminator|xfce4-terminal|org\.xfce\.terminal|mate-terminal|lxterminal|qterminal|cosmic-term|com\.system76\.CosmicTerm)$/']
+    remap:
+      CapsLock-COMMA: C-S-c
+      CapsLock-g: C-S-c
+      CapsLock-DOT:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/paste-smart", "--terminal"]
+
+  # Physical paste only; terminal text uses Ctrl+Shift+V, image data uses native Ctrl+V.
+  # Preserve native Ctrl+C and shifted clipboard chords.
+  # Ctrl+Alt+V retains the original terminal literal-next control character.
+  - name: Terminal physical clipboard
+    exact_match: true
+    application: *terminal_clipboard_apps
+    remap:
+      C-v:
+        launch: ["{{ .chezmoi.homeDir }}/.local/bin/paste-smart", "--terminal"]
+      C-A-v: C-v
+
   # --- CapsLock layer ---
   - name: CapsLock layer
     application:
@@ -110,7 +132,7 @@ keymap:
       CapsLock-u: C-BackSpace
       CapsLock-d: Delete
       CapsLock-f: C-f
-      # Copy / Paste (AHK migration: , = SelectAll+Copy, . = Smart Paste)
+      # GUI copy/paste fallback (terminal overrides above)
       CapsLock-COMMA: [C-a, C-c]
       CapsLock-DOT: C-v
       # F-key row
@@ -143,6 +165,15 @@ keymap:
       Alt_L-Ctrl_R-k: [{release: Alt_L}, {release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}, {press: Alt_L}]
       Alt_R-Ctrl_L-k: [{release: Alt_R}, {release: Ctrl_L}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_L}, {press: Alt_R}]
       Alt_R-Ctrl_R-k: [{release: Alt_R}, {release: Ctrl_R}, {sleep: 4}, {launch: ["{{ .chezmoi.homeDir }}/.local/bin/xscroll", "up", "3", "--guarded"]}, {sleep: 35}, {press: Ctrl_R}, {press: Alt_R}]
+
+  # Native left click at the existing pointer position, with no cursor warp.
+  - name: Mouse click emulation
+    exact_match: true
+    remap:
+      Alt_L-Ctrl_L-Enter: BTN_LEFT
+      Alt_L-Ctrl_R-Enter: BTN_LEFT
+      Alt_R-Ctrl_L-Enter: BTN_LEFT
+      Alt_R-Ctrl_R-Enter: BTN_LEFT
 
   # --- Misc ---
   - name: Misc

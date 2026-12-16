@@ -1,4 +1,385 @@
+# Veyl 1.5.2 local deployment, 2026-12-14
+
+Veyl runs the locally accepted build from `bc12495863b9c25ea259d1d943e04c4294142704`.
+Both installed executables, four aliases and the service matched SHA-256
+`e9b41bef4673ae61d63fd3366519f555c835053d4a55e412312e9e27231b4dd1`.
+Local and ChatGPT OAuth MCP calls and audit verification passed. Policy,
+unit and native-sudo drop-in bytes were preserved. No public release.
+Keep rollback `~/.veyl-update-backups/201162c24cfee4e20ba4c0e229b3ba0c`.
+See `~/.local/share/veyl-development/artifacts/bc12495863b9c25ea259d1d943e04c4294142704/QUALIFICATION.md`.
+
+The Brave Origin user registration resolves through the existing BraveSoftware
+link. Check with `veyl goal browser doctor brave-origin`. The installed popup
+connected to the registered native wrapper in a disposable Brave profile.
+For the one-time transition disable the old path-derived copy and use
+Load unpacked on `~/.local/share/veyl-companion/1.5.2` in the everyday profile.
+Expect `oihgnfgheninjbacheehgldlgpocfeih`. Confirmation belongs to the operator.
+Installation grants no fresh-chat access and starts no conversation.
+
+# Veyl 1.5.1 — automatic goal retention, 2026-12-13
+
+Veyl 1.5.1 previously ran from commit `0c53a45ec87d72c151536f842a773720a775ac43`.
+The transactional update preserved the policy and native-sudo override.
+Both managed executables, all aliases and the service process matched
+`fb1b03109e480f6ab34af788a6932482ce80b1aba737a47a6dafe28a9ff5e2e6`.
+Local and ChatGPT OAuth MCP calls succeeded. Audit continuity verified.
+
+The active registry holds up to 128 goals. Creation, handoff import and
+terminal transitions archive eligible history under the existing lock.
+Keep eight recent terminal records when space permits. Use `veyl goal cleanup`
+for manual reclamation and `veyl goal get ID` for archived history. Do not
+create a tracking goal for cleanup. The first cleanup archived 102 goals,
+kept all 18 nonterminal goals and eight completed goals, and verified every
+record and journal. The repeat archived zero. Archive files accumulate under
+`~/.local/state/veyl/.clients.json.goals/`. Back up the entire directory.
+
+Both previous binaries are in
+`~/.veyl-update-backups/81b68920606c5ae4e759594cd6452f86`.
+Private recovery material is under
+`~/.local/share/veyl-development/candidates/retention-151-final-hVfUOI/evidence/`.
+Use `rollback-150` as the local bundle and `preflight/previous/goals.json`
+as the matching pre-archive registry. Quiesce jobs and reconcile subsequent
+work first. Preserve the current registry and archives before any rollback.
+Version 1.5.0 cannot resolve archived request IDs. Restore the matched
+registry with the gateway stopped before admitting work on the old version.
+Restore the service override and verify the policy, OAuth and audit anchor.
+See `~/.local/share/veyl-development/artifacts/0c53a45ec87d72c151536f842a773720a775ac43/QUALIFICATION.md`.
+The 1.5.1 ZIP in Downloads passed isolated Brave testing. Everyday profile
+activation remains a manual operator action.
+
+# Veyl 1.5.0 — local activation, 2026-12-13
+
+The transactional updater installed commit `29df6e32849e01c156a1b953a2134ce8566d824d`.
+Both user binaries, the compatibility aliases and the running gateway matched
+SHA-256 `5b4883f11903a629b6a8be5995570c3298f8b6771a293a60d8c9dabec12a6624`.
+The existing native-sudo override was restored byte-for-byte after updating
+the standard unit. Policy and skill hashes matched. The audit anchor verified,
+the public metadata endpoint returned 200 and anonymous MCP returned 401.
+The first remote check failed to connect. Subsequent authenticated reads and
+system information succeeded without re-pairing. The everyday profile awaits
+manual companion loading. BridgeDev remained active.
+
+Both prior RC1 executables in
+`~/.veyl-update-backups/daef03c5968476eb98a7fd71f8ab4601` verified against
+`0847c586f2ae5ddf1b3e8547ded638a3c9bb8de47d5a5fa35211d31a0e4c0c1b`.
+The separate rollback bundle is under
+`~/.local/share/veyl-development/candidates/release-1.5.0-AKeWlj/evidence/rollback-rc1`.
+Quiesce jobs before rollback. Review the exact service overrides and use the
+transactional updater with the rollback bundle. Restore the reviewed override
+and verify service identity, audit continuity and OAuth after restart.
+The local non-Steam skill matches its canonical 6,664-byte source through MCP.
+The previous document is preserved in `~/.local/share/veyl-development/skill-rollback-7i4mffi2`.
+
+# Veyl 1.4.4 — production activation, 2026-12-09
+
+The 2026-12-10 development checkpoint uses a separate Brave profile and
+loopback gateway. It verified live model choice capture and a paused native
+model/effort pin without changing production or the existing OAuth grants.
+Use `Alt+Shift+V` in the designated test profile to open the companion.
+The follow-on signed-in test verified an exact paused reload with both turns
+retained. The project report is
+`~/.local/share/veyl-development/candidates/autonomous-goals-shell-controls-20261210.8wF1JE/source/AUTONOMY_CODEX_CHECKPOINT.md`.
+
+Release: https://github.com/kmanisk/veyl/releases/tag/v1.4.4
+Commit: 8d1f137d65d7e04967e325cadfe348cc74bfaaed
+Release Binary SHA-256: 7656b38ca0b52d6cd6dcc546843b56ba63023a74e17335bb5349ff776c09167e
+Hooks Binary SHA-256: ce61db8c14d1a076a4b08c0e60f85c3f439651a8bd3d277ce7074ea754bc6d71
+Tarball `veyl-1.4.4-linux-x86_64.tar.gz` SHA-256: eaa32c3a40272cc561e6dc26282114e2427c5d63640a62e96b7ef6a09acde974
+GitHub publication: 2026-12-09T08:51:06Z. All four release assets verified.
+
+`veyl.service` (PID `370689`, `NRestarts=0`) runs Veyl `1.4.4`: session capacity raised from `128` to `4096` with a single background expiry timer, lazy reclamation on pressure, 1s bounded worker queue across `64` workers with post-wait ownership/liveness checks, and fixed-label `MCP_UNAVAILABLE reason=...` diagnostics. Verified: Clippy (strict default and `test-hooks`), `242` Cargo tests, V7 (`8/8`), `mcp_session_capacity.py` (`2/2`), `oauth_session_load.py` (`1/1`), `oauth_production_failures_repro.py` (`7/7`), `oauth_connectivity_recovery.py` (`3/3`), `5`-test independent capacity/worker/OAuth suite (including `4,096`-session RSS `17.4 MiB`, churn `p95` `3.68 ms`, worker saturation `503` + queued `DELETE -> 404`, audit `503`, and `512`-session OAuth revocation isolation), live `256`-session concurrent MCP + native/upstream tools, and `https://veyl.tail646579.ts.net` Funnel (`200`/`204`/`403`/`401`). Historical locked matrix on candidate `05237748...` matched `1.4.3` (`18/34`, `0` pin diffs).
+
+---
+
+# Veyl 1.4.3 — production activation, 2026-12-09
+
+Release: https://github.com/kmanisk/veyl/releases/tag/v1.4.3
+Commit: 40e5486ffe911cf069c4584c1447e97a3ffdb8b3
+Binary SHA-256: 09d9ee333293628f131239baf573bc3f6f90d78febb891e7e810b5e87cd8e5e0
+GitHub publication: 2026-12-09T06:57:37Z. All four asset digests/sizes verified.
+User authorized exact candidate promotion conditional on independent checks.
+
+AGY reported 242 Rust tests, Clippy, and targeted integration regressions PASS.
+BridgeDev independently verified the clean 480-file source seal, three artifact
+hashes, archive binary, absence of test hooks from release, all 38 locked pins,
+and 9/9 selected connectivity regressions (7 hooks, 2 release).
+Historical locked matrix remains 18/34 green; the same 16 suites fail as
+1.4.2, no newly failing suites. No independent full build or full matrix rerun.
+Simulated >4.2h soak passed; not a real multi-hour wall-clock production soak.
+Physical sleep and external IPv6 remain unverified. Dedicated tmpfs Funnel
+fixture was skipped; historical failure baselines remain documented.
+
+BridgeDev Node.js runtime recovered from the libsimdjson ABI mismatch by
+AGY's prior replacement with extra/nodejs 26.14.0-2, linked to libsimdjson.so.39.
+BridgeDev root command path independently verified; no further host package
+changes or BridgeDev policy changes made during deployment.
+
+Activation receipt controller job aefd0c92-62dc-457a-b19f-8c4810c1bb2d:
+189 idle job leases; PID 221321 -> 285939; NRestarts=0. All four installed
+and running executable hashes match. Two OAuth families and three registrations
+preserved. audit_retain_history=false and existing unit/aliases preserved.
+Old audit prefix verified at sequence 100284, 35688780 bytes, 9 segments.
+Authenticated ChatGPT system_info YOLO persistent PASS; native command canary
+4dec48389c53bb2a99a89f1efe365c54 exit 0. Audit sequence and bytes unchanged
+by ordinary canary. Actual public Funnel trusted-origin preflight 204,
+untrusted-origin preflight 403. Local and GitHub deployment verified.
+
+Remaining limitation: individual ChatGPT sessions/refresh behavior and
+long-term live connectivity cannot yet be declared permanently fixed.
+No guarantees of external platform uptime or replay bypass. Crates.io deferred.
+Rollback: candidate evidence/local-rollback and activation-before.anchor.
+Evidence: ~/.local/share/veyl-development/candidates/mcp-connectivity-recovery-v2-20261209/evidence/
+
+---
+
+# Veyl 1.4.2 — activated and published, 2026-12-09
+
+Production `veyl.service` runs `veyl 1.4.2` (`PID 221321`, `NRestarts=0`,
+ELF SHA-256 `31db7d852d15551f1f5a0f1d9550ec98989976a97efae0122ab3bc264bb372fc`,
+release commit `43b48404cc008b6ac5463af57808c32d51431f8b`, GitHub tag `v1.4.2`),
+matching `~/.local/bin/veyl`, `~/.cargo/bin/veyl`, and
+`/usr/local/libexec/veyl-host-approval`. Preserves `clients.json`
+(`audit_retain_history=false`), `native-sudo.conf`, symlinks, `2` active
+ChatGPT YOLO OAuth families, and `188` prior job leases. Audit verified at
+sequence `100280` (`5d398324e5c688e6e2faa378e5f8936baf04103f3360994e08a03600bcd03bd7`);
+`1.4.1` rollback backups live in `/home/onyx/.local/share/veyl-development/candidates/mcp-connectivity-recovery-20261209/evidence/local-rollback`.
+Added unredeemed refresh idempotency (15s), worker-dispatch family re-checks,
+`CLOCK_BOOTTIME` suspend reconciliation, `DELETE /mcp` (`204`), stale-sid
+`initialize` replacement, multi-hop IPv4/IPv6 Funnel `X-Forwarded-For`, 250ms
+policy lock retry, and `64` worker concurrency. Crates.io deferred.
+
+---
+
+# Veyl 1.4.1 — activated and published, 2026-12-09
+
+Result: PASS for local deployment and GitHub release. Exact commit e4cde01d66a7fca4bcbe0ba5319db3d43d61c1f7.
+Release https://github.com/kmanisk/veyl/releases/tag/v1.4.1, published
+2026-12-09T03:27:25Z. All four uploaded asset digests/sizes checked;
+remote main and v1.4.1 tag equal the commit.
+Binary SHA-256 f152a9e365f3d8fb51c29e686ebfb80e97fb07dd6a89e5344c560b9f38bae29b.
+478-file source manifest SHA-256 34cee4b46546f0aebd1db6dd3287cd7575c015ebc31796a456900ba3e381536e.
+Full evidence /home/onyx/.local/share/veyl-development/candidates/session-audit-default-20261209/evidence/v141.
+
+Session-only ordinary MCP activity is now default and explicitly selected in
+local clients.json (audit_retain_history=false). Existing grants, service
+unit, aliases and historical audit records preserved. Security/admin
+transitions, signed job receipts/output, TimeShift and diagnostic logs
+remain durable; unresolved staged files keep bounded recovery proofs only.
+Protocol idle timeout 30 minutes; no DELETE support change. No historical
+record deletion requested/performed. Crates.io deferred as previously
+requested. Version chosen as next patch release; added recovery retirement
+for absent exact stages before promotion.
+
+Qualification: final exact-source Rust 239/239, warning-denied Clippy
+PASS. Versioned release suite 69/69 across 17 targeted suites (initial
+dynamic_jobs 5/6 because monitor path used wrong argv0; rerun 6/6 using
+alias, process mxfk8qyr-p8om3x). Includes 11/11 pinned historical chain
+compatibility cases under opt-in, not unmodified 13/13 default-mode pass.
+Hooks: global authorization 35/35, stage recovery 3/3, historical mutation
+8/8. Unchanged V7 locked permission suite 8/8 (corrected initial fixture
+path typo), no skips. AGY static review PASS and incremental review PASS,
+not independent execution. Previous 327-case entire matrix not rerun;
+targeted qualification scope disclosed. No new dependencies or services.
+
+Local activation receipt: BridgeDev job 9c9f9a05-af83-468c-b98d-a2b322f0acd9,
+exit 0, 188 idle job leases, old PID 1060 -> 66518, NRestarts=0.
+Installed binaries and running executable match release 4/4. Two prior OAuth
+families preserved at stopped transaction, all three public relay metadata
+HTTP 200, local listeners 7331/7332. Actual authenticated system_info:
+YOLO persistent connection; native job 9bf51e6b09891b8f053c6579c628fdc5
+exit 0. Audit verified before and after authenticated canary at identical
+sequence 100276, bytes 35686184, 9 segments, chain hash
+7c221834ef832abfca0b8a9f11e5f0c48af37c44979c5a7c47aa719f7eac0784.
+Original chain anchor preserved. Rollback binary/config backups remain in
+/home/onyx/.local/share/veyl-development/candidates/session-audit-default-20261209/evidence/v141/local-rollback; never restore stale OAuth state or truncate audit.
+Do not downgrade with unresolved v3 recovery proofs. Existing unrelated
+local documentation modifications preserved.
+
+---
+
 # Cross-Agent System Control Plane
+
+## Veyl 1.4.0 — retained audit history deployed (2026-12-08)
+
+Release commit `5ee23e5d21c76d9987ff16f971437eb100f0c701`, GitHub
+stable v1.4.0 published with four verified asset digests. Local binary
+transaction and separate stopped retention opt-in succeeded; all four
+installed/running executable hashes match
+`9cc3dbe787cfa5abea61f954aca85a9b259c479b6b604d02520e447c43955ebf`.
+Only audit_retain_history=true added to policy; previous 256 MiB
+setting retained, two OAuth families and registry preserved, 188
+job leases idle before activation. Original audit anchor and pre-upgrade
+anchor verified. PID 56496 active, NRestarts=0; public metadata 200
+and anonymous MCP 401; all three public IPv4 relays returned 200.
+Transient post-restart connector errors recovered without further
+service changes. Authenticated YOLO and supervised execution job
+`19caa1c59d0104906d6af4651f23835c` passed, audit sequence 97224 verified.
+Four protected v1.3.4 rollback binaries and old policy retained.
+Exact 1.4.0 qualification: 474 Rust, 327 integration (69 suites),
+13 locked audit tests, both Clippy profiles, 15 pins, representative
+896291-record 270 MiB chain, migration, low-space denial and packaged
+retention tests passed. AGY static review, not separate full test replay.
+No new dependency scan or forced power loss. Retained-history mode removes
+the fixed lifetime byte quota, but requires real free disk/inodes and
+retains a 4096-segment ceiling. No deletion, off-disk archival or watcher.
+Crates.io explicitly deferred; matching crate retained. Linux maintenance.
+Artifacts and receipts: `~/.local/share/veyl-development/artifacts/5ee23e5d21c76d9987ff16f971437eb100f0c701/`.
+Full evidence and protected rollback: `~/.local/share/veyl-development/candidates/audit-retained-history-20261208/evidence/v140/`.
+Operator requested normal poweroff after successful checks.
+
+## Veyl audit capacity recovery (2026-12-08)
+
+On 2026-12-08, authenticated MCP failed with the service and Funnel
+still listening. All three public IPv4 relays returned OAuth metadata 200
+and anonymous MCP 401. Audit sequence 94222 occupied 33,554,128 of
+33,554,432 bytes (304 free); its final admission intent could not be
+completed. Veyl correctly failed closed. Host IPv6 connectivity also
+failed independently, but was not the established MCP outage cause.
+
+An initial capacity-only config edit followed by restart exposed a second
+defect: storage settings participate in the durable OAuth policy binding.
+Startup rejected that changed binding. Restored the original policy
+byte-for-byte. Built an isolated, one-shot stopped-state recovery utility
+that verifies the exact old policy digest and uses the existing audited
+OAuth policy-rebind transaction while preserving grant families.
+The disposable fixture exhausted a 32 KiB ledger, rejected live edits,
+wrong digest and non-increasing capacity, grew the ledger, and restarted
+the original released binary; both access and refresh paths and the
+prior audit anchor passed (BridgeDev process mxet8kcu-ipoeay, exit 0).
+Initial fixture failure was a missing optional key in its assertion,
+not a runtime failure; corrected fixture passed.
+
+Production capacity increased to the supported finite 256 MiB maximum
+through the audited transaction; only max_audit_dir_bytes changed.
+Both OAuth registrations/families, access/refresh hashes, scopes and
+modes matched before restarting. Original audit anchor 94222 and new
+records through 94277 verified; 188 prior job leases checked idle,
+both historical uncertain receipts retained. PID reuse from an older
+boot was verified as an unrelated kernel worker and left untouched.
+The original v1.3.4 release remains installed (all four hashes match
+daccd1d06c804a33f807dfe678f3c78aee2fbcfdf7d1bab5399159566408b1a2);
+PID 35498 active, NRestarts=0. Actual ChatGPT system_info and supervised
+exec job f49ea8f30b7c36edee0a124a74230720 succeeded, public metadata 200
+and anonymous MCP 401. No credentials or audit history reset, no
+permission grants changed, no production binary replacement or release.
+
+Recovery evidence and private pre-change backups:
+`~/.local/share/veyl-development/candidates/audit-capacity-recovery-20261208.tzuhafge/`.
+Utility digest f7cfb17e2de42518b2b9aad773c45147c1b6c917dcdc7e1a710d0f1216790f33;
+guarded build mxet4m5u-hvmyd3 exit 0. Utility source remains isolated;
+not a fully qualified production release. Temporary existing build cache
+bind restored; no permanent service added. Audit capacity remains finite:
+monitor audit status against the configured limit, plan an explicitly
+reviewed anchored archival/continuation design before reaching 75%
+(192 MiB), and never truncate or delete the live ledger to clear the cap.
+No new independent AGY review or full release qualification claimed.
+
+## Veyl 1.3.4 Linux maintenance release
+
+Veyl 1.3.4 deployed and published (2026-12-08). Release source
+`6c969fb86ca40e21d90cd1dd2640c126e5592dff`; production PID 41374,
+NRestarts=0, both user binaries, root helper and live executable match
+SHA-256 `daccd1d06c804a33f807dfe678f3c78aee2fbcfdf7d1bab5399159566408b1a2`.
+Fresh qualification: 470 Rust tests, 327 integration cases in 69 suites,
+50 focused maintenance cases, 4 packaged activity cases, both Clippy
+profiles, 15 locked pins and 475 source hashes passed. Existing OAuth,
+policy, unit, aliases and receipts retained; 188 job leases checked
+idle before transactional upgrade. Live authenticated MCP, public OAuth
+metadata HTTP 200, anonymous MCP HTTP 401 and audit sequence 88173
+verified. GitHub v1.3.4 and crates.io veyl 1.3.4 downloads match staged
+artifacts. All four protected v1.3.3 rollback copies verified.
+The documented temporary NTFS build-cache bind was restored on demand.
+Linux remains in maintenance. Windows, Termux and unrelated configuration
+are unchanged. Evidence:
+`~/.local/share/veyl-development/artifacts/6c969fb86ca40e21d90cd1dd2640c126e5592dff/`.
+
+## Veyl 1.3.3 managed Tailnet boot recovery
+
+On 2026-12-08, Veyl upgraded to v1.3.3 from commit
+`7f52d31853897c8384cc361e480f3065b2e6ea77`. The two installed binaries,
+root helper and running PID 77224 matched SHA-256
+`8d8e5455ca552270da5ae9ec0d5375326744166ea10d1a51046f7a6bab69fbef`.
+The service was enabled with zero restarts after activation. The fix
+correlates Tailscale's saved active preference key with the separate
+Serve profile ID and retains systemd error-priority startup diagnostics.
+
+An isolated systemd service recovered from gateway and managed-daemon
+SIGKILL with a stale socket and delayed readiness. AGY accepted the
+exact release. The live ChatGPT app refreshed its existing OAuth family.
+Authenticated MCP, anonymous MCP denial, public OAuth metadata,
+TUI and audit verification passed. The separate host Funnel, BridgeDev,
+existing OAuth families, grants, goals, job receipts and credentials
+were preserved. A physical reboot remains untested for this release.
+
+Use `journalctl --user -u veyl.service -p err -b` to inspect a failed
+startup. The signed audit, deployment receipts and previous v1.3.2
+executables are under
+`~/.local/share/veyl-development/artifacts/7f52d31853897c8384cc361e480f3065b2e6ea77/`.
+Follow `ROLLBACK.md` in that directory for recovery with the existing
+policy and identity. [GitHub release](https://github.com/kmanisk/veyl/releases/tag/v1.3.3) ·
+[crates.io release](https://crates.io/crates/veyl/1.3.3)
+
+## Veyl managed Tailnet boot recovery — 2026-12-08
+
+**2026-12-08 Veyl boot outage and recovery (03:24 IST):** After the 02:48 boot, v1.3.2 refused its own persisted foreground Funnel route and hit systemd start limits. BridgeDev captured `Managed identity contains persisted Serve routes; retire them before adoption`; Tailscale 1.106.4 encodes the active preference key as Base64 `profile-5da0`, while the Serve key suffix is `5da0`. Under the exclusive identity lease, after confirming no live daemon/socket, retired only the verified stale owned route value with a private byte-exact backup; all other state bytes and the policy were preserved. Original v1.3.2 is active (PID 10256, NRestarts=0), admin listener 303, public OAuth metadata 200, anonymous MCP 401, authenticated MCP and audit valid, both OAuth families retained. Host Funnel untouched; temporary diagnostic unit override removed. Restored only the existing documented temporary build-cache bind mount under its shared lock; no persistent storage configuration change. Isolated parser fix and real-format crash test under `~/.local/share/veyl-development/candidates/managed-tailnet-boot-recovery-20261208/` (evidence/BOOT_RECOVERY.json). Published binary remains unchanged; recurrence after an unclean shutdown remains possible pending qualification and explicit promotion. No plugin refresh required.
+
+## Veyl v1.3.2 live production control plane (2026-12-08)
+
+Production `veyl.service` runs `veyl 1.3.2` (`PID 439199`, `NRestarts=0`, ELF SHA-256 `9440de89d77f7742f235da81686885b187cd18c96881957d6c2db7ecfe8e547c` built from canonical `~/Projects/veyl` commit `01b090e9284388e493db59b7e21fd3825f5d3797`), matching `/home/onyx/.local/bin/veyl`, `/home/onyx/.cargo/bin/veyl`, `/usr/local/libexec/veyl-host-approval`, GitHub release `v1.3.2`, and crates.io `veyl 1.3.2`. Preserves `~/.config/systemd/user/veyl.service.d/native-sudo.conf`, `14` skills, `3` upstreams, `4` static clients, `2` active ChatGPT OAuth families, and `187` prior job receipts (`2` historical uncertain receipts preserved). Rollback to `v1.3.1` (`2afbd3ea...`) is retained at `~/.local/share/veyl-development/artifacts/release-1.3.2/local-rollback/`.
+
+## Veyl project bootstrap and skill catalog (2026-12-07)
+
+The canonical project registry now includes veyl at ~/Projects/veyl.
+Use agent-context veyl from any directory; agent-check veyl runs
+git diff --check and the offline, locked, serial Cargo release check
+through tests/guarded_cargo.py. Canonical template and live rendering
+verified. If the temporary shared target bind is absent after reboot,
+follow the existing SYSTEM-REPRODUCIBILITY.md restoration procedure; if
+the operator has removed registry caches, use cargo fetch --locked
+--target x86_64-unknown-linux-gnu under the shared development lock with
+adequate free space before the next guarded build. Do not bypass the
+15 GiB cutoff or enable automatic network fetches in guarded builds.
+
+Veyl 1.2.0's operator catalog now contains 13 reviewed managed skill
+manifests and one reference index covering seven additional installed
+home directories. The catalog is an explicit snapshot; its strict
+metadata parser required shorter/adapted headers on four manifests.
+Original Markdown bodies and managed source documents are unchanged.
+Rust domain routes and auxiliary references remain at their canonical
+paths. Do not recursively import third-party collections or grant
+Standard clients access implicitly. Native YOLO catalog discovery and
+reads verified through ChatGPT; no client-policy changes. Review any
+future source drift using the import manifest and existing operator CLI
+rather than writing the protected catalog directly. Evidence and
+pre-change registry backups: ~/.local/share/veyl-development/artifacts/local-discovery-20261207/.
+Eight focused reliability/skill checks and guarded agent-check passed.
+The older empty-catalog observations below are historical. Two older
+uncertain receipts remain safe, unreplayed and retained; historical
+intermittent connector error remains unattributed. No permanent service,
+network change, or additional boot dependency.
+
+**Veyl development archive relocation, 2026-12-06.** The owner approved
+moving the 1.43 GiB retired evidence archive under the 1.0.0 artifact
+directory to the approved NTFS volume. Its original path resolves to
+`/mnt/Games/Development/BuildCache/veyl-private-evidence.rjT0a2w4/retired-development-evidence.tar.zst`.
+The SHA-256 remained
+`18676430a563cb1d1188d56fd4b001ca27553976232dd9d749ed4b9a82b19faa`.
+The destination directory and file are mode 0700 and 0600. BridgeDev
+confirmed an unrelated UID could not traverse the destination. Btrfs free
+space rose from 14.26 GiB to 15.52 GiB and guarded Cargo resumed. No worktree,
+rollback bundle, storage guard, or service configuration was moved or changed.
+
+**Veyl 1.1.0 live core reliability check, 2026-12-06.** Veyl and BridgeDev are
+active. Veyl's installed user and Cargo binaries, root helper and running
+executable match the owner-approved SHA-256
+`645d5ad0219fe33f0b8e314dba29585354abe6a881accd85f3d5b0e04a556329`.
+The existing ChatGPT OAuth connection returned a native YOLO task result
+and the same receipt on replay. BridgeDev independently verified the installed
+hashes. Rollback for this installation is retained in
+`~/.local/share/veyl-development/artifacts/core-reliability-20261206/local-rollback/`.
+The isolated transport-correlation follow-up is documented in
+`~/Projects/veyl/docs/development/CORE_RELIABILITY_20261206.md`.
+The original intermittent connector error remains unattributed.
 
 **2026-12-06 persistent goal and tool routing:** Root AGENTS.md requires durable Veyl goals for actionable tasks, with acceptance criteria, roadmap, revisioned progress, checkpoints, job receipts, resumption and evidence-gated completion. Goals track state; they do not independently execute work. Veyl MCP discovery verified node-utils, rea and rust-anything; both skill-list APIs returned empty, so direct installed skill reads are required when discovery is incomplete. BridgeDev fallback preserves task state. The ChatGPT system/coding/global instruction templates now point at the canonical policy. Verified eight managed targets, fresh-shell alias retirement, rendered service reconciliation syntax, documentation contract and zero lifecycle findings. Goal 2a902de21b03a5df341f14cbe73caf0b was created and advanced to revision 2; subsequent Veyl access failed. Implementation continued via BridgeDev, with final evidence saved privately in ~/.local/state/agent-goals.FuYU3f/goal-checkpoint.json; Veyl access recovered; the original goal was reconciled, all three acceptance criteria evidenced, checkpoint saved at revision 4 and completion verified at revision 5. The same service PID 1054 remained active with zero restarts. Audit sequence 51187 records a run_command failure after successful OAuth/worker admission at 19:07:25 IST, without a job-start receipt for that call; the later generic connector errors remain unattributed. No Veyl source, permissions or services changed.
 

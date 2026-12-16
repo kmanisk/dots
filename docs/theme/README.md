@@ -13,9 +13,9 @@ Twelve additional popular/familiar Base16 palette variants were imported as stan
 
 ---
 
-### Color-matched local artistic wallpapers (2026-11-27)
+### Historical color-matched local artistic wallpapers (2026-11-27; retired 2026-12-09)
 
-The unified local wallpaper matcher profiles all eligible existing images and adds up to ten color-compatible choices per theme, retaining original owned wallpapers and explicit solid opt-outs. No runtime profiling, network access for shared matching, or new services. See [wallpaper-library.md](wallpaper-library.md#unified-color-matched-stack-2026-11-28).
+The former color-matched local wallpaper matcher and pool were retired on 2026-12-09. Only theme-owned repository artwork or solid palette backgrounds are now eligible. See [wallpaper-library.md](wallpaper-library.md).
 
 ---
 
@@ -246,18 +246,13 @@ When an author distributes a theme without a master `colors.toml`, the engine ex
 
 ### Centralized Theme Wallpaper Library
 
-The persistent wallpaper root is `~/.local/share/theme/wallpapers/`: shared matched assets live under `assets/`, repository-authored Omarchy backgrounds live under `upstream/<theme>/`, and `manifest.json` records provenance plus shared-library mappings. The former `~/.cache/theme/wallpapers/` tree is no longer active.
+The active wallpaper root is ~/.local/share/theme/wallpapers/upstream/<theme>/. Only each theme's own original repository images are offered. Themes without their own repository artwork use their solid palette background. No color-matched shared pool, aliases, identity or semantic donors, shared download/index workers. Own repository hydration remains scoped, lazy and nonblocking.
 
-Repository-backed themes retain their own scoped backgrounds first. All eligible themes can also reuse up to ten existing images that pass the offline color matcher. No alias or semantic donor collections are borrowed. The old Wallhaven mappings are historical; individually vetted assets can qualify through their pixel profiles. Venice's originals are exclusive. Explicit solid-only palettes opt out. Own repository hydration remains nonblocking and on demand; shared matching uses only the prebuilt local index. Existing imports, theme-sync and wallpaper fetch/refresh automatically refresh the local index only when its inputs change; no manual rebuild is needed.
-
-Automated shared-library selection remains conservative about generative-AI provenance: General/SFW results only, at least 1920x1200, 16:9 or 16:10, favorites-first, explicit `AI art` search exclusion, metadata rejection for known AI tags/source domains, and an upload cutoff before 2022-01-01. Repository-authored Omarchy images are trusted as part of the selected upstream theme repository rather than replaced by unrelated palette matches.
-
-`theme-wallpaper next|prev|random|set` persists the selected file through `~/.config/current_wallpaper`. Image binaries remain local data outside Git; source/provenance and candidate paths remain in chezmoi. Full policy, storage, recovery, and rebuild details are in [`wallpaper-library.md`](wallpaper-library.md).
+theme-wallpaper next|prev|random|set persists the selected file through ~/.config/current_wallpaper. Ctrl+D retirement now removes the exact theme's owned cache and remembered wallpaper from active storage with recoverable backups. All other palettes and original images are preserved. Image binaries remain local data outside Git. See [wallpaper-library.md](wallpaper-library.md) for recovery and verification.
 
 Sway controls remain daemonless:
 - `Alt + Shift + M`: open the theme picker. Ctrl+Shift+M is reserved for application shortcuts.
-- `Win + Shift + W` or `Win + Ctrl + W`: next wallpaper from the active theme's allowed source set.
-- `Win + Ctrl + Shift + W`: previous wallpaper.
+- `Win + Shift + W`: sole wallpaper-cycle shortcut (next distinct owned image). Ctrl-based wallpaper shortcuts removed.
 - The retired `ds3-wallpaper` helper is not used by the theme system; the old static DS3 image pack may remain on disk as ordinary images.
 
 ---
@@ -390,14 +385,14 @@ Synthwave '84 is a regression reference for palette identity: accent `#ff00ff`, 
 
 ## 8. Duplicate Policy
 
-The picker/cache exposes only unique or materially distinct themes; source definitions remain available for provenance and reproducible recompilation. `theme-sync` writes the suppression manifest to `~/.cache/theme/dedup.json`, and `theme-dup-audit` reports both suppressed entries and the closest surviving same-family pairs.
+The generated picker/cache exposes at most one canonical entry for each recognized theme family and polarity (light or dark). The original sources and owned wallpapers remain intact; this is catalog suppression, not theme retirement.
 
-A theme is suppressed when either condition holds:
+1. Exact duplicate: same full Base16 palette and polarity; color-only exact comparisons additionally require matching authored terminal colors.
+2. Family duplicate: same normalized family and polarity, irrespective of RGB distance or provider. Explicit aliases include Flexoki/flex-light, Catppuccin variants, Gruvbox Material, Kanagawa Dragon, Ayu Mirage, GitHub Dark Dimmed and Solarized Osaka. No fuzzy name matching is used.
+3. Preserve the currently active theme when it belongs to a duplicate cluster. Otherwise use the existing provider/canonical-name ranking. Light and dark are never merged.
 
-1. **Exact duplicate:** same full Base16 palette and same light/dark type.
-2. **Near duplicate:** same normalized theme family and light/dark type with mean per-color RGB distance `<= 70`. Cosmetic family suffixes such as `-pro`, `-moon`, and `-oled` are normalized; meaningful identities such as `gruvbox-material` and `kanagawa-dragon` are not collapsed into their base families.
+`theme-sync` records all suppressed IDs and survivors in `~/.cache/theme/dedup.json`. `theme-dup-audit` should report no remaining same-family pairs of the same polarity. A family with only one authored polarity does not acquire a synthetic counterpart.
 
-The 2026-11-01 fleet suppresses 20 exact/near copies. Remaining same-family pairs that exceed the threshold stay visible as real variants. The source files are not destructively deleted merely because the generated picker hides a duplicate; this prevents upstream Base46 or community sources from being damaged and makes the decision fully reversible from the manifest.
 
 ---
 

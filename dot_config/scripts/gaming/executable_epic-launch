@@ -38,4 +38,4 @@ EXE="$1"; shift
 [ -f "$EXE" ] || { echo "epic-launch: exe not found: $EXE" >&2; exit 1; }
 
 [ -n "$GAMEDIR" ] && [ -d "$GAMEDIR" ] && cd "$GAMEDIR"
-exec prime-run umu-run "$EXE" "$@"
+exec "$HOME/.local/bin/steam-native-scale" prime-run umu-run "$EXE" "$@"
